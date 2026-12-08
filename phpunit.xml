@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ 2026-12-07. Candado como en SIMIT: las pruebas usan RefreshDatabase (BORRAN y rehacen las tablas), así que van SIEMPRE a tu
+ PostgreSQL LOCAL (127.0.0.1) y a la base sing_test, aunque tu .env apunte a la oficial. force="true" gana al .env y a la consola.
+ Las OFICIAL_DB_* quedan vacías. Crear la base una vez:  psql -h 127.0.0.1 -U postgres -c "CREATE DATABASE sing_test …"
+-->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd" bootstrap="vendor/autoload.php" colors="true">
+ <testsuites><testsuite name="Feature"><directory>tests/Feature</directory></testsuite></testsuites>
+ <php>
+  <env name="APP_ENV" value="testing" force="true"/>
+  <env name="APP_KEY" value="base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="/>
+  <env name="DB_CONNECTION" value="pgsql" force="true"/>
+  <env name="DB_HOST" value="127.0.0.1" force="true"/>
+  <env name="DB_PORT" value="5432" force="true"/>
+  <env name="DB_DATABASE" value="sing_test" force="true"/>
+  <env name="OFICIAL_DB_HOST" value="" force="true"/>
+  <env name="OFICIAL_DB_USERNAME" value="" force="true"/>
+  <env name="OFICIAL_DB_PASSWORD" value="" force="true"/>
+  <env name="SING_TABLERO_DATOS_REALES" value="false" force="true"/>
+  <env name="CACHE_STORE" value="array"/>
+  <env name="SESSION_DRIVER" value="array"/>
+ </php>
+</phpunit>

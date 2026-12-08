@@ -1,0 +1,54 @@
+# 2026-12-07. El original decía « /.env» con un espacio delante: git no lo reconoce y el .env (contraseñas, APP_KEY) se subía.
+# Secretos y entornos
+/.env
+/.env.*
+!/.env.example
+!/.env.servidor.example
+/auth.json
+
+# Dependencias (se instalan con composer en cada equipo y en el servidor)
+/vendor
+/node_modules
+
+# Laravel: lo que genera cada equipo
+/storage/*.key
+/storage/pail
+/public/storage
+/public/hot
+/bootstrap/cache/*.php
+.phpunit.result.cache
+/.phpunit.cache
+
+# Respaldos y volcados de base (datos de personal, salarios: NUNCA a git)
+*.dump
+*.backup
+/database/respaldos/
+/database/servidor/*.sql
+/*.sql
+*.xlsx
+*.xls
+*.csv
+
+# Documentos locales del desarrollador (reporte, arquitectura convertida, originales, errores) y archivos de Claude
+/reportSING.MD
+/ArquitecturaSING.md
+/SING-Veracruz-Laravel-OrigFiles/
+/founderrors.md
+/historico/
+/.claude/
+CLAUDE.md
+*.docx
+foundErrorsSING.md
+
+# Editor y sistema
+/.idea
+/.vscode
+/.fleet
+/.zed
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+*.tmp
+*.bak
+*~

@@ -1,0 +1,248 @@
+/*
+ * Estilos de la interfaz (2026-12-07). Diseño: SING-maquetacion-dashboard.html (en la carpeta de originales).
+ * Estructura como SIMIT (simt-ui.css): variables --ui-* (colores, letras, sombra) y una sección por componente (x-ui.*).
+ * Nombres neutros (ui-…): en el servidor el proyecto se ve como «Plantillas» y su nombre interno no sale en el HTML.
+ *
+ *  §1 Variables       §2 Base            §3 Menú lateral     §4 Barra superior     §5 Contenido y bienvenida
+ *  §6 Botones         §7 Métricas        §8 Paneles          §9 Gráfica de barras  §10 Avance y aviso
+ *  §11 Tabla/tarjetas §12 Eventos y accesos                  §13 Pie y aviso flotante
+ *  §14 Tableta (≤1100 / ≤1000)           §15 Teléfono (≤720 / ≤400)               §16 Movimiento reducido e impresión
+ */
+
+/* §1 Variables. Colores del diseño original; cambiar aquí cambia todo. */
+:root {
+    --ui-vino: #5C113C;
+    --ui-vino-claro: #f4e8ef;
+    --ui-crema: #F4F0E9;
+    --ui-dorado: #DDB304;
+    --ui-arena: #B19657;
+    --ui-tinta: #30252B;
+    --ui-gris: #6f6468;          /* el #81757A del diseño, un poco más oscuro para contraste AA sobre blanco */
+    --ui-linea: #E7DED4;
+    --ui-blanco: #fff;
+    --ui-sombra: 0 12px 34px #3f182d12;
+    --ui-letra: Nunito, "Segoe UI", system-ui, -apple-system, Arial, sans-serif;
+    --ui-letra-titulo: "Playfair Display", Georgia, "Times New Roman", serif;
+    --ui-letra-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    --ui-menu-ancho: 250px;
+}
+
+/* §2 Base */
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--ui-crema); color: var(--ui-tinta); font: 14px/1.45 var(--ui-letra); }
+h1, h2 { font-family: var(--ui-letra-titulo); color: var(--ui-vino); margin: 0; line-height: 1.2; }
+h1 { font-size: 30px; }
+h2 { font-size: 19px; }
+p { margin: 0; }
+a, button, select { -webkit-tap-highlight-color: transparent; }
+:focus-visible { outline: 3px solid var(--ui-dorado); outline-offset: 2px; border-radius: 6px; }
+.ui-oculto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.ui-mono { font-family: var(--ui-letra-mono); letter-spacing: .2px; }
+.ui-saltar { position: absolute; left: -999px; top: 8px; z-index: 50; background: var(--ui-vino); color: #fff; padding: 10px 14px; border-radius: 10px; }
+.ui-saltar:focus { left: 8px; }
+.ui-app { min-height: 100vh; display: grid; grid-template-columns: var(--ui-menu-ancho) minmax(0, 1fr); }
+
+/* §3 Menú lateral (layouts/app, x-ui.menu-enlace) */
+.ui-menu {
+    background: var(--ui-vino); color: #fff; padding: 25px 17px; position: sticky; top: 0; height: 100vh;
+    height: 100dvh; display: flex; flex-direction: column; overflow-y: auto;
+}
+.ui-marca { display: flex; gap: 11px; align-items: center; padding: 0 8px 26px; border-bottom: 1px solid #ffffff2b; color: #fff; text-decoration: none; }
+.ui-marca-letra {
+    width: 42px; height: 42px; flex: none; border-radius: 12px; background: var(--ui-dorado); color: var(--ui-vino);
+    display: grid; place-items: center; font: 800 24px var(--ui-letra-titulo);
+}
+.ui-marca b { font: 700 21px var(--ui-letra-titulo); display: block; }
+.ui-marca small { font-size: 9px; letter-spacing: 1px; color: #e5d5de; text-transform: uppercase; display: block; }
+.ui-menu-titulo { padding: 24px 11px 9px; color: #d9bfcc; font-size: 10px; font-weight: 800; letter-spacing: 1.4px; text-transform: uppercase; }
+.ui-nav { display: grid; gap: 5px; }
+.ui-nav a {
+    display: flex; align-items: center; padding: 11px 12px; border-radius: 10px; text-decoration: none; color: #f3eaf0;
+    font-weight: 700; min-height: 44px;
+}
+.ui-nav a:hover, .ui-nav a[aria-current="page"] { background: #ffffff20; box-shadow: inset 3px 0 var(--ui-dorado); }
+.ui-nav-icono { display: inline-block; width: 26px; flex: none; color: var(--ui-dorado); }
+/* Módulo en preparación: un punto arena discreto (el texto «en preparación» solo lo lee el lector de pantalla) */
+.ui-pronto { margin-left: auto; padding-left: 8px; flex: none; }
+.ui-pronto::before { content: ''; display: block; width: 6px; height: 6px; border-radius: 50%; background: var(--ui-arena); opacity: .85; }
+.ui-menu-pie { margin-top: auto; border-top: 1px solid #ffffff2b; padding: 15px 10px 0; color: #e0ced8; font-size: 10px; line-height: 1.7; }
+.ui-menu-pie b { display: block; color: #fff; font-size: 12px; }
+.ui-velo { position: fixed; inset: 0; background: #2a0b1c80; z-index: 40; }
+.ui-velo[hidden] { display: none; }
+
+/* §4 Barra superior (encabezado) */
+.ui-principal { min-width: 0; display: flex; flex-direction: column; }
+.ui-encabezado {
+    height: 74px; background: #ffffffd9; border-bottom: 1px solid var(--ui-linea); display: flex; align-items: center;
+    justify-content: space-between; gap: 12px; padding: 0 32px; position: sticky; top: 0; z-index: 20;
+    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+}
+.ui-miga { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--ui-gris); min-width: 0; }
+.ui-miga b { color: var(--ui-vino); }
+.ui-usuario { display: flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 800; }
+.ui-usuario-datos small { display: block; color: var(--ui-gris); font-weight: 500; }
+.ui-avatar { background: #eadce4; color: var(--ui-vino); border-radius: 50%; width: 37px; height: 37px; flex: none; display: grid; place-items: center; }
+.ui-encabezado .ui-solo-telefono { display: none; }
+
+/* §5 Contenido y bienvenida */
+.ui-contenido { padding: 30px 32px; width: 100%; max-width: 1500px; margin: 0 auto; flex: 1; }
+.ui-contenido:focus { outline: none; }
+.ui-bienvenida { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 23px; }
+.ui-sub { color: var(--ui-gris); margin-top: 6px; font-size: 12px; }
+.ui-fecha {
+    background: #fff; border: 1px solid var(--ui-linea); border-radius: 10px; padding: 10px 13px; color: var(--ui-vino);
+    font-weight: 800; font-size: 11px; white-space: nowrap;
+}
+.ui-acciones { display: flex; gap: 9px; flex-wrap: wrap; margin-bottom: 20px; }
+.ui-muestra {
+    display: inline-block; margin: -6px 0 14px; font-size: 10px; font-weight: 800; letter-spacing: .5px; text-transform: uppercase;
+    color: #7a5d10; background: #fbf2db; border-radius: 20px; padding: 4px 10px;
+}
+
+/* §6 Botones (x-ui.boton) */
+.ui-btn {
+    border: 0; border-radius: 10px; padding: 10px 14px; font: 800 12px var(--ui-letra); cursor: pointer; min-height: 40px;
+    display: inline-flex; align-items: center; gap: 6px; text-decoration: none; transition: filter .15s, background .15s;
+}
+.ui-btn:hover { filter: brightness(1.08); }
+.ui-btn-vino { background: var(--ui-vino); color: #fff; }
+.ui-btn-dorado { background: var(--ui-dorado); color: #3e0b29; }
+.ui-btn-borde { background: #fff; color: var(--ui-vino); border: 1px solid var(--ui-linea); }
+.ui-btn-borde:hover { filter: none; border-color: var(--ui-arena); background: #fbf8f0; }
+
+/* §7 Métricas (x-ui.metrica) */
+.ui-metricas { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
+.ui-metrica, .ui-panel { background: #fff; border: 1px solid var(--ui-linea); border-radius: 17px; box-shadow: var(--ui-sombra); }
+.ui-metrica { padding: 17px 18px; position: relative; overflow: hidden; }
+.ui-metrica::after { content: ''; position: absolute; width: 75px; height: 75px; border-radius: 50%; right: -22px; top: -25px; background: var(--ui-crema); }
+.ui-metrica-etiqueta { font-size: 10px; letter-spacing: .7px; color: var(--ui-gris); font-weight: 800; text-transform: uppercase; position: relative; z-index: 1; padding-right: 40px; }
+.ui-metrica strong { display: block; color: var(--ui-vino); font: 700 29px var(--ui-letra-titulo); margin: 9px 0 2px; overflow-wrap: anywhere; }
+.ui-metrica small { color: var(--ui-gris); font-size: 10px; }
+
+/* §8 Paneles (x-ui.panel) */
+.ui-columnas { display: grid; grid-template-columns: 1.5fr .9fr; gap: 16px; margin-bottom: 17px; }
+.ui-dos { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 17px; }
+.ui-panel { padding: 20px; min-width: 0; }
+.ui-panel-cabeza { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.ui-pista { font-size: 10px; color: var(--ui-gris); margin-top: 4px; }
+.ui-selector { border: 1px solid var(--ui-linea); border-radius: 8px; padding: 7px; color: var(--ui-vino); background: #fff; font: 700 11px var(--ui-letra); min-height: 34px; }
+
+/* §9 Gráfica de barras (x-ui.barras) */
+.ui-barras {
+    height: 190px; display: flex; align-items: flex-end; gap: 18px; padding: 10px 8px 0; border-bottom: 1px solid var(--ui-linea);
+    background: repeating-linear-gradient(to bottom, transparent 0, transparent 46px, #f1ebe5 47px);
+}
+.ui-barras-grupo { height: 100%; flex: 1; display: flex; align-items: flex-end; justify-content: center; gap: 5px; }
+.ui-barra { width: 14px; border-radius: 5px 5px 0 0; background: var(--ui-vino); }
+.ui-barra-b { background: var(--ui-arena); }
+.ui-barras-etiquetas { display: flex; justify-content: space-around; color: var(--ui-gris); font-size: 10px; padding-top: 8px; }
+.ui-leyenda { font-size: 10px; color: var(--ui-gris); margin-top: 13px; }
+.ui-leyenda i { display: inline-block; width: 8px; height: 8px; background: var(--ui-vino); border-radius: 3px; margin: 0 5px 0 12px; }
+.ui-leyenda i:first-child { margin-left: 0; }
+.ui-leyenda .ui-leyenda-b { background: var(--ui-arena); }
+
+/* §10 Avance (x-ui.avance) y aviso (x-ui.aviso) */
+.ui-avances { display: grid; gap: 17px; }
+.ui-avance-cabeza { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; font-weight: 800; margin-bottom: 6px; }
+.ui-avance-cabeza b { color: var(--ui-vino); }
+.ui-avance-carril { height: 8px; background: var(--ui-crema); border-radius: 20px; overflow: hidden; }
+.ui-avance-relleno { height: 100%; border-radius: 20px; }
+.ui-vino { background: var(--ui-vino); }
+.ui-dorado { background: var(--ui-dorado); }
+.ui-arena { background: var(--ui-arena); }
+.ui-nota-aviso { background: #fbf7e8; border: 1px solid #efe2b5; color: #5e4c14; border-radius: 10px; padding: 12px; margin-top: 17px; font-size: 11px; line-height: 1.5; }
+
+/* §11 Tabla (escritorio) que pasa a tarjetas en el teléfono (cada <td> con data-et; .ui-t1 = título de la tarjeta) */
+.ui-tabla-caja { overflow-x: auto; }
+.ui-tabla { width: 100%; border-collapse: collapse; min-width: 570px; }
+.ui-tabla th { text-align: left; background: #faf8f5; color: var(--ui-gris); font-size: 9.5px; letter-spacing: .8px; padding: 11px; text-transform: uppercase; }
+.ui-tabla td { padding: 12px 11px; border-top: 1px solid #f0eae4; font-size: 12px; }
+.ui-tabla td b { color: var(--ui-vino); }
+.ui-tabla tbody tr:hover { background: #fcfaf7; }
+.ui-estatus { display: inline-block; padding: 5px 9px; border-radius: 20px; font-size: 10px; font-weight: 900; white-space: nowrap; }
+.ui-estatus-ok { background: #eaf2ec; color: #3d6650; }
+.ui-estatus-pendiente { background: #fbf2db; color: #7f5b0f; }
+.ui-estatus-revision { background: var(--ui-vino-claro); color: var(--ui-vino); }
+
+/* §12 Eventos (x-ui.evento) y accesos (x-ui.acceso) */
+.ui-eventos { display: grid; gap: 14px; }
+.ui-evento { display: flex; gap: 11px; align-items: center; }
+.ui-evento i { font-style: normal; background: var(--ui-crema); color: var(--ui-vino); border-radius: 9px; padding: 9px; min-width: 36px; text-align: center; }
+.ui-evento b { display: block; font-size: 12px; }
+.ui-evento small { color: var(--ui-gris); font-size: 10.5px; }
+.ui-accesos { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+.ui-accesos a {
+    border: 1px solid var(--ui-linea); border-radius: 10px; padding: 13px; text-decoration: none; color: var(--ui-vino);
+    font-size: 12px; font-weight: 800; display: flex; align-items: center; min-height: 48px;
+}
+.ui-accesos a:hover { border-color: var(--ui-arena); background: #fbf8f0; }
+.ui-accesos span { color: var(--ui-arena); font-size: 16px; margin-right: 7px; }
+
+/* §13 Pie y aviso flotante (#ui-aviso, public/js/tablero-ui.js) */
+.ui-pie { display: flex; justify-content: space-between; gap: 12px; border-top: 1px solid var(--ui-linea); padding: 20px 32px; color: var(--ui-gris); font-size: 10.5px; margin-top: 25px; }
+.ui-aviso {
+    position: fixed; right: 20px; bottom: 20px; z-index: 60; max-width: calc(100vw - 40px); background: var(--ui-vino); color: #fff;
+    padding: 12px 16px; border-radius: 10px; box-shadow: var(--ui-sombra); opacity: 0; transform: translateY(8px);
+    transition: opacity .2s, transform .2s; pointer-events: none;
+}
+.ui-aviso.visible { opacity: 1; transform: none; }
+
+/* §14 Tableta */
+@media (max-width: 1100px) {
+    .ui-columnas { grid-template-columns: 1fr; }
+}
+@media (max-width: 1000px) {
+    :root { --ui-menu-ancho: 215px; }
+    .ui-metricas { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .ui-contenido { padding: 24px 20px; }
+    .ui-encabezado { padding: 0 20px; }
+    .ui-pie { padding: 18px 20px; }
+}
+
+/* §15 Teléfono: el menú sale desde la izquierda con ☰ (y se cierra con el velo, Esc o al elegir) */
+@media (max-width: 720px) {
+    .ui-app { display: block; }
+    .ui-menu { position: fixed; z-index: 50; left: 0; top: 0; width: 270px; max-width: 85vw; transform: translateX(-105%); transition: transform .2s ease; }
+    .ui-menu.abierto { transform: none; box-shadow: 0 0 40px #0005; }
+    .ui-encabezado .ui-solo-telefono { display: inline-flex; padding: 8px 12px; }
+    .ui-encabezado { height: 64px; padding: 0 14px; }
+    .ui-usuario-datos { display: none; }
+    .ui-contenido { padding: 21px 14px; }
+    .ui-bienvenida { align-items: flex-start; flex-direction: column; }
+    h1 { font-size: 25px; }
+    .ui-dos { grid-template-columns: 1fr; }
+    .ui-acciones .ui-btn { flex: 1 1 auto; justify-content: center; }
+    .ui-panel-cabeza { flex-wrap: wrap; }
+    .ui-barras { gap: 8px; padding: 10px 2px 0; }
+    .ui-pie { padding: 17px 14px; flex-direction: column; gap: 6px; }
+
+    /* Tabla → tarjetas */
+    .ui-tabla { min-width: 0; }
+    .ui-tabla thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    .ui-tabla, .ui-tabla tbody, .ui-tabla tr, .ui-tabla td { display: block; }
+    .ui-tabla tr { border: 1px solid var(--ui-linea); border-radius: 12px; padding: 6px 12px; margin-bottom: 10px; }
+    .ui-tabla td { border: 0; padding: 5px 0; display: flex; justify-content: space-between; gap: 12px; text-align: right; }
+    .ui-tabla td::before { content: attr(data-et); color: var(--ui-gris); font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .6px; text-align: left; }
+    .ui-tabla td.ui-t1 { font-size: 14px; border-bottom: 1px solid #f0eae4; padding-bottom: 8px; margin-bottom: 3px; }
+}
+@media (max-width: 400px) {
+    .ui-metricas { gap: 10px; }
+    .ui-metrica { padding: 13px; }
+    .ui-metrica strong { font-size: 23px; }
+    .ui-metrica-etiqueta { font-size: 9px; padding-right: 28px; }
+    .ui-panel { padding: 15px; }
+    .ui-accesos { grid-template-columns: 1fr; }
+    .ui-barra-b, .ui-barra { width: 10px; }
+}
+
+/* §16 Movimiento reducido e impresión */
+@media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; }
+}
+@media print {
+    .ui-menu, .ui-velo, .ui-encabezado, .ui-acciones, .ui-aviso, .ui-saltar { display: none !important; }
+    .ui-app { display: block; }
+    body { background: #fff; }
+    .ui-metrica, .ui-panel { box-shadow: none; break-inside: avoid; }
+}
