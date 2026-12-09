@@ -1,9 +1,9 @@
 {{--
     Componente: ENLACE del menú lateral (layouts/app). 2026-12-07.
-    Prop:  enlace  una entrada de config/sing.php → menu: texto, icono, ruta, ancla, modulo, api.
+    Prop:  enlace  una entrada de config/plantillas.php → menu: texto, icono, ruta, ancla, modulo, api.
       - Con «ruta» (nombre de ruta web que ya existe): enlace normal; queda marcado si es la página actual.
       - Sin «ruta»: módulo en preparación → va a #ancla, lleva un punto arena («en preparación» para el lector de pantalla) y al tocarlo avisa (data-aviso).
-        Para activarlo: crear su ruta web y poner su nombre en config/sing.php → menu → ruta.
+        Para activarlo: crear su ruta web y poner su nombre en config/plantillas.php → menu → ruta.
     Ejemplo: <x-ui.menu-enlace :enlace="['texto' => 'Nómina', 'icono' => '▤', 'ruta' => null, 'ancla' => 'nomina']" />
     Estilos: public/css/tablero-ui.css (.ui-nav a).
 --}}

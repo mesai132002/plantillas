@@ -1,8 +1,9 @@
 <?php
 namespace App\Console\Commands;
 
-use App\Models\{Role, User};
-use App\Services\AuditLogger;
+use App\Domains\Seguridad\Models\Rol;
+use App\Domains\Seguridad\Services\Bitacora;
+use App\Models\User;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\{DB, Validator};
 
@@ -11,10 +12,11 @@ use Illuminate\Support\Facades\{DB, Validator};
  * tinker además guarda en su historial (y en pantalla) la contraseña escrita en el código.
  *
  *     herd php artisan usuarios:crear --database=pgsql_oficial      (la oficial, con el túnel SSH abierto; manual O, O2b)
- *     herd php artisan usuarios:crear                               (tu base personal, sing_local)
+ *     herd php artisan usuarios:crear                               (tu base personal, la del .env)
  *
  * Pregunta nombre, correo, contraseña (sin enseñarla, dos veces) y rol; enseña a qué base va a escribir y pide confirmación.
- * La contraseña se guarda cifrada (User → cast «hashed») y queda un evento «user.created» en la bitácora (sin la contraseña).
+ * La contraseña se guarda cifrada (User → cast «hashed») y queda un evento «usuario.creado» en la bitácora (sin la contraseña).
+ * 2026-12-08: tablas en español (usuarios, roles.clave); el rol que se ofrece primero es «superadmin».
  * Más cuentas: el mismo comando, hasta que exista la pantalla de Usuarios.
  */
 class CrearUsuario extends Command
@@ -23,7 +25,7 @@ class CrearUsuario extends Command
 
     protected $description = 'Crea una cuenta de acceso con su rol (pide la contraseña sin enseñarla)';
 
-    public function handle(AuditLogger $audit): int
+    public function handle(Bitacora $bitacora): int
     {
         $conexion = $this->option('database') ?: config('database.default');
         if (! config("database.connections.$conexion")) {
@@ -44,7 +46,7 @@ class CrearUsuario extends Command
         $cfg = config("database.connections.$conexion");
         $this->info("Base: {$db} · conexión {$conexion} · {$cfg['host']}:{$cfg['port']}");
 
-        $roles = Role::orderBy('code')->pluck('name', 'code')->all();
+        $roles = Rol::orderBy('clave')->pluck('nombre', 'clave')->all();
         if (! $roles) {
             $this->error('La base no tiene roles. Primero: db:seed --class=CatalogosSeeder (manual O, O5).');
             return self::FAILURE;
@@ -54,11 +56,11 @@ class CrearUsuario extends Command
         $correo = mb_strtolower(trim((string) $this->ask('Correo (será el usuario para entrar)')));
         $contrasena = (string) $this->secret('Contraseña (mínimo 12 caracteres; no se ve al escribir)');
         $repetida = (string) $this->secret('Repite la contraseña');
-        $rol = $this->choice('Rol', array_keys($roles), array_key_exists('system_admin', $roles) ? 'system_admin' : null);
+        $rol = $this->choice('Rol', array_keys($roles), array_key_exists('superadmin', $roles) ? 'superadmin' : null);
 
         $v = Validator::make(
             ['nombre' => $nombre, 'correo' => $correo, 'contrasena' => $contrasena],
-            ['nombre' => 'required|max:255', 'correo' => 'required|email|max:255|unique:users,email', 'contrasena' => 'required|min:12'],
+            ['nombre' => 'required|max:255', 'correo' => 'required|email|max:255|unique:usuarios,email', 'contrasena' => 'required|min:12'],
             ['correo.unique' => 'Ya hay una cuenta con ese correo en esta base.', 'contrasena.min' => 'La contraseña debe tener al menos 12 caracteres.']
         );
         if ($v->fails()) {
@@ -77,10 +79,10 @@ class CrearUsuario extends Command
             return self::SUCCESS;
         }
 
-        $usuario = DB::transaction(function () use ($nombre, $correo, $contrasena, $rol, $audit) {
-            $u = User::create(['name' => $nombre, 'email' => $correo, 'password' => $contrasena, 'active' => true]);
-            $u->roles()->attach(Role::where('code', $rol)->value('id'));
-            $audit->record('user.created', 'user', $u->id, ['email' => $correo, 'role' => $rol, 'via' => 'artisan usuarios:crear']);
+        $usuario = DB::transaction(function () use ($nombre, $correo, $contrasena, $rol, $bitacora) {
+            $u = User::create(['nombre' => $nombre, 'email' => $correo, 'password' => $contrasena, 'activo' => true]);
+            $u->roles()->attach(Rol::where('clave', $rol)->value('id'));
+            $bitacora->registrar('usuario.creado', 'usuario', $u->id, ['email' => $correo, 'rol' => $rol, 'via' => 'artisan usuarios:crear']);
             return $u;
         });
 

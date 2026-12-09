@@ -7,7 +7,7 @@ use Illuminate\Contracts\View\View;
 
 /**
  * Portada / Tablero: GET / (route 'tablero'). 2026-12-07.
- * Diseño: SING-Veracruz-Laravel-OrigFiles/SING-maquetacion-dashboard.html, llevado a la estructura de SIMIT
+ * Diseño: la maqueta original del tablero (carpeta de originales, local), llevada a la estructura de SIMIT
  * (layout + componentes x-ui.* + public/css/tablero-ui.css). Vista: resources/views/tablero/index.blade.php.
  */
 class TableroController

@@ -1,7 +1,7 @@
 {{--
     Portada / Tablero: GET / (TableroController@index, route 'tablero'). 2026-12-07.
-    Réplica del diseño SING-maquetacion-dashboard.html con componentes x-ui.* (resources/views/components/ui).
-    Datos: $datos de App\Services\Tablero\Resumen (muestra de config/sing.php → demo; las 4 cifras pueden ser reales).
+    Réplica de la maqueta original del tablero con componentes x-ui.* (resources/views/components/ui).
+    Datos: $datos de App\Services\Tablero\Resumen (muestra de config/plantillas.php → demo; las 4 cifras pueden ser reales).
     Botones sin pantalla todavía: avisan «en preparación» (data-aviso). Para conectarlos: darles :href="route(...)".
 --}}
 @extends('layouts.app')

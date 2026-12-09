@@ -4,7 +4,7 @@
       grupos   lista de ['etiqueta' => 'Sem. 18', 'asistencia' => 78, 'incidencias' => 15] (porcentajes 0–100)
       serieA   nombre de la serie vino (por omisión «Asistencia registrada») · serieB  la serie arena («Incidencias»)
     Cada barra trae su valor en title y en el texto para lector de pantalla.
-    Datos de la portada: config/sing.php → demo.semanas (muestra) → App\Services\Tablero\Resumen.
+    Datos de la portada: config/plantillas.php → demo.semanas (muestra) → App\Services\Tablero\Resumen.
     Estilos: .ui-barras, .ui-barra, .ui-leyenda
 --}}
 @props(['grupos', 'serieA' => 'Asistencia registrada', 'serieB' => 'Incidencias'])

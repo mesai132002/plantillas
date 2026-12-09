@@ -2,15 +2,15 @@
 
 namespace App\Services\Tablero;
 
-use App\Models\AttendanceRecord;
-use App\Models\Employee;
-use App\Models\PayrollPeriod;
+use App\Domains\Asistencia\Models\AsistenciaDiaria;
+use App\Domains\Nomina\Models\PeriodoNomina;
+use App\Domains\Personal\Models\Empleado;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Datos de la portada (Tablero). 2026-12-07.
+ * Datos de la portada (Tablero). 2026-12-07; 2026-12-08: cuenta en las tablas en español.
  *
- * Parte de la MUESTRA de config/sing.php → demo. Solo si SING_TABLERO_DATOS_REALES=true cuenta en la base las 4 cifras de
+ * Parte de la MUESTRA de config/plantillas.php → demo. Solo si PLANTILLAS_TABLERO_DATOS_REALES=true cuenta en la base las 4 cifras de
  * arriba (conteos, ningún dato personal). Si la base no responde o faltan tablas, se queda con la muestra y lo anota en
  * storage/logs: la portada nunca da error 500 por la base.
  *
@@ -21,38 +21,38 @@ class Resumen
 {
     public function datos(): array
     {
-        $datos = config('sing.demo');
+        $datos = config('plantillas.demo');
         $datos['es_muestra'] = true;
 
-        if (! config('sing.tablero.datos_reales')) {
+        if (! config('plantillas.tablero.datos_reales')) {
             return $datos;
         }
 
         try {
             $m = &$datos['metricas'];
 
-            $m['plantilla']['valor'] = number_format(Employee::where('active', true)->count());
+            $m['plantilla']['valor'] = number_format(Empleado::where('estatus', 'activo')->count());
             $m['plantilla']['nota']  = 'Personas activas registradas';
 
-            $m['capturas']['valor'] = number_format(AttendanceRecord::count());
+            $m['capturas']['valor'] = number_format(AsistenciaDiaria::count());
             $m['capturas']['nota']  = 'Registros de asistencia guardados';
 
-            // Por validar: sin aprobar y con código distinto de «Asistió» (1). Informativo: no genera descuento (README §5).
+            // Por validar (2026-12-08): capturados (sin validar) con código distinto de «A». Solo lo validado cuenta para la nómina.
             $m['incidencias']['valor'] = number_format(
-                AttendanceRecord::whereNull('approved_at')
-                    ->whereHas('attendanceCode', fn ($q) => $q->where('code', '!=', 1))
+                AsistenciaDiaria::where('estatus_validacion', 'capturado')
+                    ->whereHas('codigo', fn ($q) => $q->where('clave', '!=', 'A'))
                     ->count()
             );
 
-            $periodo = PayrollPeriod::where('status', 'open')->orderByDesc('starts_on')->first();
-            $m['periodo']['valor'] = $periodo?->code ?? 'Sin abrir';
+            $periodo = PeriodoNomina::where('estatus', 'abierto')->orderByDesc('fecha_inicio')->first();
+            $m['periodo']['valor'] = $periodo ? sprintf('Qna. %d · %d', $periodo->numero, $periodo->anio) : 'Sin abrir';
             $m['periodo']['nota']  = $periodo ? 'Estado: abierto' : 'No hay periodo abierto';
 
             unset($m);
             $datos['es_muestra'] = false;
         } catch (\Throwable $e) {
             Log::warning('Tablero: se usan datos de muestra porque la base no respondió.', ['error' => $e->getMessage()]);
-            $datos = config('sing.demo') + ['es_muestra' => true];
+            $datos = config('plantillas.demo') + ['es_muestra' => true];
         }
 
         return $datos;

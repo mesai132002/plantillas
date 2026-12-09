@@ -1,17 +1,17 @@
 {{--
-    Layout general (2026-12-07). Diseño: SING-maquetacion-dashboard.html (vino, crema, dorado, arena; Playfair Display + Nunito).
+    Layout general (2026-12-07). Diseño: la maqueta original del tablero (vino, crema, dorado, arena; Playfair Display + Nunito).
     Estructura como SIMIT: layout + componentes reutilizables (resources/views/components/ui/*) + una hoja de estilos con variables
     (public/css/tablero-ui.css, --ui-*) + JS sin dependencias (public/js/tablero-ui.js). Sin Vite, sin npm, sin CDN de scripts.
 
-    NOMBRE VISIBLE: todo lo que se lee sale de config/sing.php (marca, nombre, institución): en el servidor es «Plantillas».
+    NOMBRE VISIBLE: todo lo que se lee sale de config/plantillas.php (marca, nombre, institución): en el servidor es «Plantillas».
     No escribir aquí el nombre interno del proyecto, ni en clases, ids o nombres de archivo que salen en el HTML.
 
     Secciones:  @section('titulo')  título de la pestaña y de la miga · @section('contenido')  la página
     Partes:     menú lateral (#ui-menu) · velo del teléfono (#ui-velo) · barra superior · contenido · pie · aviso flotante (#ui-aviso)
 --}}
 @php
-    $marca = config('sing.marca');
-    $usuario = config('sing.usuario_demo');   // (Pendiente) con inicio de sesión web: auth()->user()
+    $marca = config('plantillas.marca');
+    $usuario = config('plantillas.usuario_demo');   // (Pendiente) con inicio de sesión web: auth()->user()
 @endphp
 <!doctype html>
 <html lang="es">
@@ -20,7 +20,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#5C113C">
     <meta name="robots" content="noindex, nofollow">
-    <title>@yield('titulo', 'Inicio') | {{ $marca }} · {{ config('sing.institucion') }}</title>
+    <title>@yield('titulo', 'Inicio') | {{ $marca }} · {{ config('plantillas.institucion') }}</title>
     {{-- Letras del diseño (Google Fonts). Sin internet, el sitio usa las de respaldo del sistema (ver --ui-letra*) --}}
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -32,15 +32,15 @@
 <a class="ui-saltar" href="#ui-contenido">Saltar al contenido</a>
 <div class="ui-app">
 
-    {{-- MENÚ LATERAL. Entradas: config/sing.php → menu (grupo → enlaces). Cada enlace: x-ui.menu-enlace --}}
+    {{-- MENÚ LATERAL. Entradas: config/plantillas.php → menu (grupo → enlaces). Cada enlace: x-ui.menu-enlace --}}
     <aside id="ui-menu" class="ui-menu" aria-label="Menú principal">
         {{-- Marca → GET / (route tablero) --}}
         <a class="ui-marca" href="{{ route('tablero') }}">
             <span class="ui-marca-letra" aria-hidden="true">{{ mb_substr($marca, 0, 1) }}</span>
-            <span><b>{{ $marca }}</b><small>{{ config('sing.nombre') }}</small></span>
+            <span><b>{{ $marca }}</b><small>{{ config('plantillas.nombre') }}</small></span>
         </a>
 
-        @foreach(config('sing.menu') as $grupo => $enlaces)
+        @foreach(config('plantillas.menu') as $grupo => $enlaces)
             <p class="ui-menu-titulo">{{ $grupo }}</p>
             <nav class="ui-nav" aria-label="{{ $grupo }}">
                 @foreach($enlaces as $enlace)
@@ -50,8 +50,8 @@
         @endforeach
 
         <div class="ui-menu-pie">
-            <b>{{ config('sing.institucion') }}</b>
-            Administración municipal · {{ config('sing.entorno') }}<br>
+            <b>{{ config('plantillas.institucion') }}</b>
+            Administración municipal · {{ config('plantillas.entorno') }}<br>
             © {{ now()->year }} {{ $marca }}
         </div>
     </aside>
@@ -75,8 +75,8 @@
         </section>
 
         <footer class="ui-pie">
-            <span>{{ $marca }} · {{ config('sing.nombre') }}</span>
-            <span>{{ config('sing.pie') }}</span>
+            <span>{{ $marca }} · {{ config('plantillas.nombre') }}</span>
+            <span>{{ config('plantillas.pie') }}</span>
         </footer>
     </main>
 </div>

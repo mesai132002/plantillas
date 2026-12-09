@@ -29,16 +29,17 @@
 *.xls
 *.csv
 
-# Documentos locales del desarrollador (reporte, arquitectura convertida, originales, errores) y archivos de Claude
-/reportSING.MD
-/ArquitecturaSING.md
-/SING-Veracruz-Laravel-OrigFiles/
+# Documentos locales del desarrollador (reporte, arquitectura convertida, originales, errores) y archivos de Claude.
+# 2026-12-08: con comodines, para que el nombre interno del proyecto no quede escrito en este archivo (llega al servidor).
+/report*.[Mm][Dd]
+/Arquitectura*.md
+/*-OrigFiles/
 /founderrors.md
+foundErrors*.md
 /historico/
 /.claude/
 CLAUDE.md
 *.docx
-foundErrorsSING.md
 
 # Editor y sistema
 /.idea

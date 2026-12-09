@@ -1,7 +1,7 @@
 {
-  "name": "ayuntamiento-veracruz/sing",
+  "name": "ayuntamiento-veracruz/plantillas",
   "type": "project",
-  "description": "Sistema Integral de Nómina Gubernamental",
+  "description": "Plantillas de personal del H. Ayuntamiento de Veracruz",
   "require": {
     "php": "^8.4",
     "laravel/framework": "^12.0",
