@@ -11,7 +11,7 @@
 @php
     $ruta = $enlace['ruta'] ?? null;
     $existe = $ruta && \Illuminate\Support\Facades\Route::has($ruta);
-    $activo = $existe && request()->routeIs($ruta);
+    $activo = $existe && request()->routeIs($ruta, $ruta.'.*');   // 2026-12-15: también sus páginas hijas (asistencia.persona)
 @endphp
 @if($existe)
     <a href="{{ route($ruta) }}" @if($activo) aria-current="page" @endif>

@@ -21,7 +21,12 @@
     <div class="ui-acciones">
         <x-ui.boton tipo="vino" icono="＋" aviso="Iniciar proceso de nómina · en preparación">Iniciar proceso de nómina</x-ui.boton>
         <x-ui.boton tipo="borde" icono="⇩" aviso="Exportar reporte · en preparación">Exportar reporte</x-ui.boton>
-        <x-ui.boton tipo="dorado" icono="＋" aviso="Capturar asistencia · en preparación">Capturar asistencia</x-ui.boton>
+        {{-- 2026-12-14 (A3a): con permiso lleva a /asistencia (consulta); la captura en pantalla llega en A3b --}}
+        @if(auth()->user()?->tienePermiso('asistencia.ver'))
+            <x-ui.boton tipo="dorado" icono="◷" :href="route('asistencia')">Ver asistencia</x-ui.boton>
+        @else
+            <x-ui.boton tipo="dorado" icono="＋" aviso="Capturar asistencia · en preparación">Capturar asistencia</x-ui.boton>
+        @endif
     </div>
 
     @if($datos['es_muestra'])
@@ -35,7 +40,7 @@
     </div>
 
     <div class="ui-columnas">
-        <x-ui.panel titulo="Comportamiento de asistencia" pista="Vista ilustrativa por semana · datos sintéticos">
+        <x-ui.panel titulo="Comportamiento de asistencia" :pista="$datos['pista_semanas']">
             <x-slot:accion>
                 {{-- (Pendiente) filtro de periodo: GET /api/attendance?from=&to= --}}
                 <label class="ui-oculto" for="ui-periodo">Periodo de la gráfica</label>
@@ -44,14 +49,20 @@
                     <option>Últimos 30 días</option>
                 </select>
             </x-slot:accion>
-            <x-ui.barras :grupos="$datos['semanas']" />
+            @if($datos['semanas'])
+                <x-ui.barras :grupos="$datos['semanas']" serie-b="Días con incidencia" />
+            @else
+                <p class="ui-vacio">Sin registros de asistencia todavía.</p>
+            @endif
         </x-ui.panel>
 
-        <x-ui.panel titulo="Avance de procesos" pista="Seguimiento operativo del periodo">
+        <x-ui.panel titulo="Avance de procesos" :pista="$datos['pista_avance']">
             <div class="ui-avances">
-                @foreach($datos['avance'] as $a)
+                @forelse($datos['avance'] as $a)
                     <x-ui.avance :etiqueta="$a['etiqueta']" :porcentaje="$a['porcentaje']" :color="$a['color']" />
-                @endforeach
+                @empty
+                    <p class="ui-vacio">Aparece cuando haya un periodo de nómina.</p>
+                @endforelse
             </div>
             <x-ui.aviso titulo="Control institucional:">
                 las alertas de incidencias son informativas. Cualquier aclaración o efecto en nómina requiere validación y autorización

@@ -43,7 +43,7 @@ return [
         'Panel principal' => [
             ['texto' => 'Resumen general',   'icono' => '▦', 'ruta' => 'tablero', 'ancla' => 'inicio',       'modulo' => null,  'api' => null, 'permiso' => null],
             ['texto' => 'Recursos humanos',  'icono' => '♙', 'ruta' => null,      'ancla' => 'rh',           'modulo' => 'M03', 'api' => 'GET|POST /api/empleados', 'permiso' => 'personal.ver'],
-            ['texto' => 'Asistencia',        'icono' => '◷', 'ruta' => null,      'ancla' => 'asistencia',   'modulo' => 'M05', 'api' => 'GET|POST /api/asistencia · POST /api/asistencia/importar', 'permiso' => 'asistencia.ver'],
+            ['texto' => 'Asistencia',        'icono' => '◷', 'ruta' => 'asistencia', 'ancla' => 'asistencia',   'modulo' => 'M05', 'api' => 'GET|POST /api/asistencia · POST /api/asistencia/importar', 'permiso' => 'asistencia.ver'],
             ['texto' => 'Nómina',            'icono' => '▤', 'ruta' => null,      'ancla' => 'nomina',       'modulo' => 'M06', 'api' => 'POST /api/nominas…', 'permiso' => ['nomina.crear', 'nomina.calcular', 'nomina.autorizar']],
             ['texto' => 'Tesorería',         'icono' => '▣', 'ruta' => null,      'ancla' => 'tesoreria',    'modulo' => 'M11', 'api' => 'POST /api/tesoreria/nominas/{nomina}/dispersion', 'permiso' => 'tesoreria.dispersar'],
             ['texto' => 'CFDI / Timbrado',   'icono' => '▧', 'ruta' => null,      'ancla' => 'cfdi',         'modulo' => 'M12', 'api' => 'POST /api/cfdi/nominas/{nomina}/solicitar', 'permiso' => 'cfdi.timbrar'],

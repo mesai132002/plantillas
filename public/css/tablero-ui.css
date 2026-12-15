@@ -8,6 +8,8 @@
  *  §11 Tabla/tarjetas §12 Eventos y accesos                  §13 Pie y aviso flotante
  *  §14 Tableta (≤1100 / ≤1000)           §15 Teléfono (≤720 / ≤400)               §16 Movimiento reducido e impresión
  *  §17 Formularios y mensajes (2026-12-09) §18 Página de entrada (2026-12-09)
+ *  §19 Asistencia (2026-12-14): x-ui.codigo, x-ui.cuadricula, x-ui.seleccion, resumen por código
+ *  §20 Asistencia A3b (2026-12-15): día en foco, plegable, página de una persona (calendario, día, historial), aviso ámbar
  */
 
 /* §1 Variables. Colores del diseño original; cambiar aquí cambia todo. */
@@ -255,12 +257,12 @@ a, button, select { -webkit-tap-highlight-color: transparent; }
 .ui-campo { display: grid; gap: 5px; }
 .ui-campo label { font-size: 11px; font-weight: 800; color: var(--ui-tinta); }
 .ui-campo label span { color: var(--ui-vino); }
-.ui-campo input {
+.ui-campo input, .ui-campo select {
     border: 1px solid var(--ui-linea); border-radius: 10px; padding: 10px 12px; font: 600 14px var(--ui-letra); color: var(--ui-tinta);
     background: #fff; min-height: 42px; width: 100%;
 }
-.ui-campo input:focus { border-color: var(--ui-arena); }
-.ui-campo input[aria-invalid="true"] { border-color: #a3123a; background: #fff8f9; }
+.ui-campo input:focus, .ui-campo select:focus { border-color: var(--ui-arena); }
+.ui-campo input[aria-invalid="true"], .ui-campo select[aria-invalid="true"] { border-color: #a3123a; background: #fff8f9; }
 .ui-campo-ayuda { color: var(--ui-gris); font-size: 10.5px; }
 .ui-campo-error { color: #a3123a; font-size: 11px; font-weight: 700; }
 .ui-casilla { display: flex; gap: 9px; align-items: flex-start; font-size: 12px; cursor: pointer; padding: 4px 0; }
@@ -308,3 +310,197 @@ a, button, select { -webkit-tap-highlight-color: transparent; }
     .ui-datos dd { margin-bottom: 8px; }
     .ui-tabla td input[type="checkbox"] { margin: 0; }
 }
+
+/* §19 Asistencia (2026-12-14, A3a: /asistencia). x-ui.codigo, x-ui.cuadricula, x-ui.seleccion, resumen por código */
+.ui-filtros .ui-campo { flex: 1 1 200px; }
+.ui-filtros .ui-campo:first-child { flex-basis: 260px; }
+.ui-filtros .ui-btn { min-height: 42px; }
+.ui-gris { color: var(--ui-gris); }
+.ui-vacio { color: var(--ui-gris); font-size: 12px; padding: 18px 4px; }
+
+/* Código de asistencia: lleno = validado · borde punteado y fondo blanco = por validar · raya abajo = día cerrado */
+.ui-codigo {
+    display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 24px; padding: 0 4px;
+    border-radius: 7px; border: 1.5px solid transparent; font: 800 11px/1 var(--ui-letra); letter-spacing: .2px; cursor: default;
+}
+.ui-codigo-ok     { background: #eaf2ec; color: #2f5a43; border-color: #cfe2d5; }
+.ui-codigo-alerta { background: #fde8ec; color: #8a1230; border-color: #f1c9d3; }
+.ui-codigo-dorado { background: #fbf2db; color: #6e4f0b; border-color: #efdfae; }
+.ui-codigo-arena  { background: #f3ede1; color: #5f4d24; border-color: #e2d6bd; }
+.ui-codigo-neutro { background: #f1eeeb; color: #5d5459; border-color: #e2dcd6; }
+.ui-codigo-vino   { background: var(--ui-vino-claro); color: var(--ui-vino); border-color: #e6cfdc; }
+.ui-codigo-capturado { background: #fff; border-style: dashed; }
+.ui-codigo-cerrado { box-shadow: inset 0 -3px 0 var(--ui-vino); }
+.ui-codigo-vacio { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 24px; color: #c9bfb6; font-weight: 800; }
+
+/* Resumen por código (también es la leyenda) */
+.ui-resumen-codigos { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+.ui-resumen-codigos li { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 4px 10px; padding: 8px 10px; border: 1px solid #f0eae4; border-radius: 10px; font-size: 12px; }
+.ui-resumen-codigos li b { color: var(--ui-vino); font-size: 14px; }
+.ui-resumen-codigos li small { grid-column: 2 / -1; color: #7f5b0f; font-size: 10.5px; font-weight: 700; }
+.ui-resumen-cero { opacity: .55; }
+.ui-leyenda-estados { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 14px; font-size: 11px; color: var(--ui-gris); }
+
+/* Cuadrícula persona × día: la persona queda fija a la izquierda y los días se desplazan */
+.ui-cuadricula-caja { overflow: auto; max-height: 70vh; border: 1px solid #f0eae4; border-radius: 12px; }
+.ui-cuadricula { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 12px; }
+.ui-cuadricula th, .ui-cuadricula td { padding: 6px 3px; text-align: center; border-bottom: 1px solid #f3eee8; white-space: nowrap; }
+.ui-cuadricula thead th { position: sticky; top: 0; z-index: 2; background: #faf8f5; color: var(--ui-gris); font-size: 11px; font-weight: 800; min-width: 34px; }
+.ui-cuadricula thead th small { display: block; font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; }
+.ui-cuadricula .ui-cuadricula-persona {
+    position: sticky; left: 0; z-index: 1; background: #fff; text-align: left; min-width: 200px; max-width: 260px;
+    white-space: normal; padding: 7px 12px; box-shadow: 1px 0 0 #f0eae4;
+}
+.ui-cuadricula thead .ui-cuadricula-persona { z-index: 3; background: #faf8f5; }
+.ui-cuadricula .ui-cuadricula-persona b { display: block; color: var(--ui-vino); font-size: 12px; }
+.ui-cuadricula .ui-cuadricula-persona small { display: block; color: var(--ui-gris); font-size: 10px; font-weight: 600; margin-top: 2px; }
+.ui-cuadricula .ui-cuadricula-total { padding: 6px 10px; }
+.ui-cuadricula .ui-dia-fin { background: #fbf8f4; }
+.ui-cuadricula .ui-dia-festivo { background: #fdf6e3; }
+.ui-cuadricula thead .ui-dia-fin { background: #f4efe8; }
+.ui-cuadricula thead .ui-dia-festivo { background: #f8ecc9; }
+.ui-cuadricula tbody tr:hover > * { background-color: #fcfaf7; }
+
+/* Tableta: personas más angostas */
+@media (max-width: 1000px) {
+    .ui-cuadricula .ui-cuadricula-persona { min-width: 160px; }
+}
+/* Teléfono: una tarjeta por persona con sus días en rejilla de 7 */
+@media (max-width: 720px) {
+    .ui-cuadricula-caja { overflow: visible; max-height: none; border: 0; }
+    .ui-cuadricula thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    .ui-cuadricula, .ui-cuadricula tbody { display: block; }
+    .ui-cuadricula tr { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; border: 1px solid var(--ui-linea); border-radius: 12px; padding: 10px; margin-bottom: 10px; }
+    .ui-cuadricula th, .ui-cuadricula td { border: 0; padding: 0; background: none !important; }
+    .ui-cuadricula .ui-cuadricula-persona { grid-column: 1 / -1; position: static; box-shadow: none; max-width: none; min-width: 0; padding: 0 0 8px; border-bottom: 1px solid #f0eae4; }
+    .ui-cuadricula td { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+    .ui-cuadricula td::before { content: attr(data-et); color: var(--ui-gris); font-size: 9px; font-weight: 700; }
+    .ui-cuadricula td.ui-dia-fin::before { color: #a99c90; }
+    .ui-cuadricula .ui-cuadricula-total { grid-column: 1 / -1; flex-direction: row; justify-content: space-between; padding-top: 6px; border-top: 1px solid #f0eae4; }
+    .ui-cuadricula .ui-cuadricula-total::before { font-size: 10px; text-transform: uppercase; letter-spacing: .6px; }
+    .ui-codigo, .ui-codigo-vacio { min-width: 30px; height: 28px; }
+    .ui-filtros .ui-btn { flex: 1 1 auto; justify-content: center; }
+}
+@media print {
+    .ui-filtros, .ui-paginacion { display: none !important; }
+    .ui-cuadricula-caja { overflow: visible; max-height: none; }
+}
+
+/* §20 Asistencia A3b (2026-12-15): día en foco, resumen plegable, página de una persona, aviso ámbar, 403 */
+.ui-mensaje-aviso { background: #fbf7e8; color: #5e4c14; border: 1px solid #efe2b5; }
+.ui-sin-margen { margin: 0; }
+.ui-lista-simple { margin: 0 0 6px; padding-left: 18px; font-size: 12px; line-height: 1.7; }
+.ui-btn-peligro { color: #8a1230; border-color: #f1c9d3; }
+.ui-btn-peligro:hover { background: #fff1f3; }
+
+/* Barra del día en foco */
+.ui-foco {
+    display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px 20px; margin-bottom: 18px; padding: 14px 18px;
+    background: #fff; border: 1px solid var(--ui-linea); border-left: 4px solid var(--ui-vino); border-radius: 17px; box-shadow: var(--ui-sombra);
+}
+.ui-foco-dia { display: flex; align-items: center; gap: 12px; }
+.ui-foco-dia small { display: block; font-size: 10px; letter-spacing: .7px; text-transform: uppercase; color: var(--ui-gris); font-weight: 800; }
+.ui-foco-dia strong { font: 700 19px var(--ui-letra-titulo); color: var(--ui-vino); margin-right: 6px; }
+.ui-foco-flecha { min-width: 42px; min-height: 42px; justify-content: center; font-size: 16px; }
+span.ui-foco-flecha { opacity: .3; cursor: default; }
+.ui-foco-hoy { font-size: 11px; margin-left: 6px; }
+.ui-foco-cifras { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; padding: 0; font-size: 12px; color: var(--ui-gris); }
+.ui-foco-cifras b { color: var(--ui-vino); font-size: 17px; margin-right: 3px; }
+.ui-foco-pista { grid-column: 1 / -1; font-size: 11px; color: var(--ui-gris); margin: 0; }
+.ui-solo-telefono-texto { display: none; }
+
+/* La columna del día en foco y la de hoy en la cuadrícula; los días y las personas son enlaces */
+.ui-cuadricula .ui-dia-foco { background: #f8eef3; }
+.ui-cuadricula thead .ui-dia-foco { background: var(--ui-vino); }
+.ui-cuadricula thead .ui-dia-foco a, .ui-cuadricula thead .ui-dia-foco small { color: #fff; }
+.ui-cuadricula thead th a { display: block; color: inherit; text-decoration: none; border-radius: 6px; padding: 2px 0; }
+.ui-cuadricula thead th a:hover { background: #ebe3da; }
+.ui-cuadricula thead .ui-dia-foco a:hover { background: #7a2654; }
+.ui-cuadricula thead .ui-dia-hoy small { color: var(--ui-vino); font-weight: 900; }
+.ui-cuadricula .ui-cuadricula-persona a { color: inherit; text-decoration: none; }
+.ui-cuadricula .ui-cuadricula-persona a:hover b { text-decoration: underline; }
+.ui-ver-mes { display: none; }
+.ui-celda { display: inline-flex; border-radius: 9px; padding: 2px; text-decoration: none; }
+.ui-celda:hover { background: #efe6dc; }
+.ui-celda:focus-visible, .ui-calendario-dia:focus-visible { outline: 3px solid var(--ui-dorado); outline-offset: 1px; }
+
+/* Resumen plegable (details): en el teléfono empieza cerrado (public/js/tablero-ui.js) */
+.ui-plegable > summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; }
+.ui-plegable > summary::-webkit-details-marker { display: none; }
+.ui-plegable > summary b { display: block; font: 700 17px var(--ui-letra-titulo); color: var(--ui-tinta); }
+.ui-plegable > summary small { display: block; font-size: 10px; color: var(--ui-gris); margin-top: 4px; }
+.ui-plegable-flecha { font-size: 18px; color: var(--ui-vino); transition: transform .15s ease; }
+.ui-plegable[open] .ui-plegable-flecha { transform: rotate(180deg); }
+.ui-plegable[open] > summary { margin-bottom: 16px; }
+
+/* Página de una persona: mes a la izquierda, día elegido a la derecha */
+.ui-volver { margin: 0 0 6px; font-size: 12px; }
+.ui-persona { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); gap: 16px; align-items: start; }
+.ui-mes-nav { display: flex; gap: 6px; }
+.ui-mes-nav .ui-btn { min-height: 36px; padding: 7px 12px; }
+.ui-calendario { display: grid; gap: 6px; }
+.ui-calendario-fila { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.ui-calendario-cabeza span { text-align: center; font-size: 10px; font-weight: 800; color: var(--ui-gris); text-transform: uppercase; letter-spacing: .5px; }
+.ui-calendario-dia {
+    display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 7px 2px; min-height: 64px;
+    border: 1px solid #f0eae4; border-radius: 11px; background: #fff; color: inherit; text-decoration: none;
+}
+.ui-calendario-dia small { font-size: 11px; font-weight: 800; color: var(--ui-gris); }
+a.ui-calendario-dia:hover { border-color: var(--ui-arena); }
+.ui-calendario-fin { background: #fbf8f4; }
+.ui-calendario-festivo { background: #fdf6e3; }
+.ui-calendario-hoy { border: 2px solid var(--ui-dorado); }
+.ui-calendario-hoy small { color: var(--ui-tinta); }
+.ui-calendario-elegido { background: var(--ui-vino-claro); border-color: var(--ui-vino); box-shadow: 0 0 0 1px var(--ui-vino); }
+.ui-calendario-fuera { opacity: .35; border-style: dashed; justify-content: flex-start; font-size: 11px; color: var(--ui-gris); }
+.ui-mes-resumen { list-style: none; display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 16px 0 0; padding: 0; font-size: 12px; font-weight: 700; }
+
+/* El día elegido */
+.ui-dia-actual { display: flex; gap: 14px; align-items: flex-start; padding: 12px; background: #faf8f5; border-radius: 12px; margin-bottom: 14px; }
+.ui-dia-actual b { font-size: 14px; margin-right: 6px; }
+.ui-dia-actual small { display: block; color: var(--ui-gris); font-size: 11px; margin-top: 5px; }
+.ui-codigo-grande { min-width: 52px; height: 48px; font-size: 19px; border-radius: 12px; flex: none; }
+.ui-dia-validar { display: grid; gap: 6px; margin: 0 0 6px; }
+.ui-dia-form .ui-subtitulo { margin-top: 10px; margin-bottom: 0; }
+.ui-selector-codigo { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.ui-selector-codigo legend { font-size: 11px; font-weight: 800; margin-bottom: 7px; padding: 0; }
+.ui-selector-codigo label {
+    position: relative; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 8px; cursor: pointer;
+    border: 1px solid var(--ui-linea); border-radius: 10px; font-size: 12px; background: #fff;
+}
+.ui-selector-codigo label small { display: block; color: var(--ui-gris); font-size: 9.5px; }
+.ui-selector-codigo input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.ui-selector-codigo label:has(input:checked) { border-color: var(--ui-vino); background: var(--ui-vino-claro); box-shadow: 0 0 0 1px var(--ui-vino); font-weight: 800; }
+.ui-selector-codigo label:has(input:focus-visible) { outline: 3px solid var(--ui-dorado); outline-offset: 1px; }
+.ui-selector-codigo .ui-campo-error { grid-column: 1 / -1; }
+.ui-quitar { margin-top: 16px; }
+.ui-quitar > summary { cursor: pointer; color: #8a1230; font-weight: 800; font-size: 12px; }
+.ui-quitar .ui-form { margin-top: 10px; }
+.ui-historial { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ui-historial li { border-left: 3px solid var(--ui-linea); padding: 3px 0 3px 10px; font-size: 12px; }
+.ui-historial li small { display: block; color: var(--ui-gris); font-size: 10.5px; margin-top: 2px; }
+.ui-historial li q { display: block; font-style: italic; color: var(--ui-tinta); margin-top: 3px; }
+.ui-historial-choque { border-left-color: #e3a1b2 !important; }
+.ui-historial-valido { border-left-color: #9cc5ab !important; }
+
+@media (max-width: 1100px) {
+    .ui-persona { grid-template-columns: 1fr; }
+}
+@media (max-width: 720px) {
+    .ui-foco { grid-template-columns: 1fr; padding: 12px 14px; }
+    .ui-foco-dia { justify-content: space-between; }
+    .ui-foco-dia > div { text-align: center; flex: 1; }
+    .ui-foco form .ui-btn { width: 100%; justify-content: center; }
+    .ui-solo-telefono-texto { display: inline; }
+    .ui-cuadricula .ui-fuera-semana { display: none !important; }
+    .ui-ver-mes { display: inline-block; margin-top: 6px; font-size: 11px; font-weight: 800; color: var(--ui-vino) !important; }
+    .ui-cuadricula .ui-dia-foco { background: none; }
+    .ui-cuadricula td.ui-dia-foco .ui-celda { box-shadow: 0 0 0 2px var(--ui-vino); }
+    .ui-cuadricula td.ui-dia-foco::before { color: var(--ui-vino); font-weight: 900; }
+    .ui-calendario, .ui-calendario-fila { gap: 4px; }
+    .ui-calendario-dia { min-height: 54px; padding: 5px 1px; }
+    .ui-calendario-dia .ui-codigo, .ui-calendario-dia .ui-codigo-vacio { min-width: 24px; height: 22px; font-size: 10px; }
+    .ui-selector-codigo { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .ui-mes-nav .ui-btn { padding: 6px 10px; }
+}
+[data-solo-codigo][hidden] { display: none !important; }

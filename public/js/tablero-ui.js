@@ -3,6 +3,10 @@
  *  1. Menú del teléfono: ☰ (#ui-menu-boton) abre #ui-menu; el velo (#ui-velo), Esc o elegir un enlace lo cierran.
  *  2. Aviso flotante: window.uiAviso('texto'). Cualquier enlace o botón con data-aviso="texto" lo enseña en vez de navegar
  *     (módulos y acciones en preparación). Un <select> con data-aviso-cambio="texto" lo enseña al cambiar.
+ *  3. (2026-12-15, asistencia) data-centrar-foco: centra la columna del día en foco (th[data-foco]) al abrir, en escritorio y tableta.
+ *  4. details[data-abierto-escritorio]: abierto en escritorio, cerrado en el teléfono (≤720 px) al cargar.
+ *  5. form[data-confirmar="pregunta"]: pide confirmación antes de enviar (validar el día, quitar un registro).
+ *  6. [data-selector-codigo] + [data-solo-codigo="R"]: lo que solo aplica a un código se enseña cuando ese código está elegido.
  * Sin onclick en el HTML (deja la puerta abierta a una Content-Security-Policy estricta).
  */
 (function () {
@@ -55,5 +59,42 @@
     document.addEventListener('change', function (e) {
         var sel = e.target.closest('[data-aviso-cambio]');
         if (sel) window.uiAviso(sel.getAttribute('data-aviso-cambio'));
+    });
+
+    var telefono = window.matchMedia('(max-width: 720px)');
+
+    // 3. Centrar el día en foco (la persona queda fija a la izquierda: se centra en lo que queda visible)
+    document.querySelectorAll('[data-centrar-foco]').forEach(function (caja) {
+        if (telefono.matches) return;
+        var dia = caja.querySelector('th[data-foco]');
+        var persona = caja.querySelector('thead .ui-cuadricula-persona');
+        if (!dia) return;
+        var fija = persona ? persona.offsetWidth : 0;
+        caja.scrollLeft = Math.max(0, dia.offsetLeft - fija - (caja.clientWidth - fija - dia.offsetWidth) / 2);
+    });
+
+    // 4. Plegables: cerrados en el teléfono
+    if (telefono.matches) {
+        document.querySelectorAll('details[data-abierto-escritorio]').forEach(function (d) { d.removeAttribute('open'); });
+    }
+
+    // 5. Confirmar antes de enviar
+    document.addEventListener('submit', function (e) {
+        var form = e.target.closest('form[data-confirmar]');
+        if (form && !window.confirm(form.getAttribute('data-confirmar'))) e.preventDefault();
+    });
+
+    // 6. Campos que solo aplican a un código (hora y minutos de retardo para «R»)
+    function camposDeCodigo(form) {
+        var elegido = form.querySelector('[data-selector-codigo] input:checked');
+        form.querySelectorAll('[data-solo-codigo]').forEach(function (bloque) {
+            bloque.hidden = !elegido || elegido.value !== bloque.getAttribute('data-solo-codigo');
+        });
+    }
+    document.querySelectorAll('[data-selector-codigo]').forEach(function (sel) {
+        var form = sel.closest('form');
+        if (!form) return;
+        camposDeCodigo(form);
+        sel.addEventListener('change', function () { camposDeCodigo(form); });
     });
 })();

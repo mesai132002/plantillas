@@ -1,5 +1,6 @@
 <?php
 use App\Http\Controllers\Web\AdministracionController;
+use App\Http\Controllers\Web\AsistenciaController;
 use App\Http\Controllers\Web\CuentasController;
 use App\Http\Controllers\Web\MiCuentaController;
 use App\Http\Controllers\Web\SesionController;
@@ -25,6 +26,16 @@ Route::middleware('auth')->group(function () {
     // Mi cuenta: datos propios y cambio de la contraseña propia.
     Route::get('/mi-cuenta', [MiCuentaController::class, 'mostrar'])->name('mi-cuenta');
     Route::put('/mi-cuenta/contrasena', [MiCuentaController::class, 'contrasena'])->name('mi-cuenta.contrasena');
+
+    // Asistencia (2026-12-14 A3a consulta; 2026-12-15 A3b captura y validación). Detalle de cada ruta en Web\AsistenciaController.
+    Route::get('/asistencia', [AsistenciaController::class, 'index'])->middleware('permiso:asistencia.ver')->name('asistencia');
+    Route::prefix('asistencia')->name('asistencia')->controller(AsistenciaController::class)->group(function () {
+        Route::post('/validar-dia', 'validarDia')->middleware('permiso:asistencia.validar')->name('.validar-dia');
+        Route::get('/persona/{empleado}', 'persona')->whereNumber('empleado')->middleware('permiso:asistencia.ver')->name('.persona');
+        Route::put('/persona/{empleado}/dia', 'guardar')->whereNumber('empleado')->middleware('permiso:asistencia.capturar')->name('.dia.guardar');
+        Route::post('/persona/{empleado}/validar', 'validar')->whereNumber('empleado')->middleware('permiso:asistencia.validar')->name('.dia.validar');
+        Route::delete('/persona/{empleado}/dia', 'quitar')->whereNumber('empleado')->middleware('permiso:asistencia.capturar')->name('.dia.quitar');
+    });
 
     // Panel de administración: el controlador revisa «parametros.gestionar» o «usuarios.gestionar».
     Route::get('/administracion', [AdministracionController::class, 'index'])->name('administracion');
