@@ -10,6 +10,7 @@
  *  §17 Formularios y mensajes (2026-12-09) §18 Página de entrada (2026-12-09)
  *  §19 Asistencia (2026-12-14): x-ui.codigo, x-ui.cuadricula, x-ui.seleccion, resumen por código
  *  §20 Asistencia A3b (2026-12-15): día en foco, plegable, página de una persona (calendario, día, historial), aviso ámbar
+ *  §21 Asistencia A3c (2026-12-15): cierre del día por área
  */
 
 /* §1 Variables. Colores del diseño original; cambiar aquí cambia todo. */
@@ -504,3 +505,23 @@ a.ui-calendario-dia:hover { border-color: var(--ui-arena); }
     .ui-mes-nav .ui-btn { padding: 6px 10px; }
 }
 [data-solo-codigo][hidden] { display: none !important; }
+
+/* §21 Asistencia A3c (2026-12-15): cierre del día por área, dentro de la barra del día en foco */
+.ui-cierres { grid-column: 1 / -1; border-top: 1px solid #f0eae4; padding-top: 10px; }
+.ui-cierres > summary { cursor: pointer; font-size: 12px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.ui-cierres > summary b { color: var(--ui-vino); }
+.ui-cierres > summary small { color: var(--ui-gris); font-size: 10.5px; }
+.ui-cierres ul { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
+.ui-cierres li {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 10px;
+    border: 1px solid #f0eae4; border-radius: 10px; font-size: 12px;
+}
+.ui-cierres li form { margin: 0; }
+.ui-cierre-cerrado { background: #f6faf7; }
+.ui-cierre-area { flex: 1 1 220px; }
+.ui-cierre-area small { display: block; color: var(--ui-gris); font-size: 10.5px; }
+.ui-cierre-falta { color: #7f5b0f; font-weight: 700; }
+.ui-cierre-reabrir { margin-top: 0; flex-basis: 100%; }
+@media (max-width: 720px) {
+    .ui-cierres li form, .ui-cierres li form .ui-btn { width: 100%; justify-content: center; }
+}

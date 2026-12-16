@@ -59,8 +59,9 @@ class CatalogosSeeder extends Seeder
             'rh' => ['Recursos Humanos', 'Personal, nombramientos y asistencia de todas las áreas; valida y cierra.',
                 ['personal.ver', 'personal.editar', 'asistencia.ver', 'asistencia.capturar', 'asistencia.importar', 'asistencia.validar',
                     'asistencia.cerrar', 'asistencia.reabrir', 'asistencia.todas_las_areas']],
-            'jefe_area' => ['Jefe de área', 'Captura, corrige y valida la asistencia de sus áreas (usuario_departamento); queda quién validó.',
-                ['asistencia.ver', 'asistencia.capturar', 'asistencia.importar', 'asistencia.validar']],
+            // 2026-12-16 (Ivan): el jefe también cierra y reabre (con motivo) el día de SUS áreas.
+            'jefe_area' => ['Jefe de área', 'Captura, corrige, valida, cierra y reabre la asistencia de sus áreas (usuario_departamento); queda quién lo hizo.',
+                ['asistencia.ver', 'asistencia.capturar', 'asistencia.importar', 'asistencia.validar', 'asistencia.cerrar', 'asistencia.reabrir']],
             'analista_nomina' => ['Nómina', 'Crea, calcula y envía la nómina.',
                 ['personal.ver', 'asistencia.ver', 'asistencia.todas_las_areas', 'nomina.crear', 'nomina.calcular', 'nomina.enviar']],
             'autorizador' => ['Autorizador institucional', 'Autoriza y cierra la nómina que preparó otra persona.',

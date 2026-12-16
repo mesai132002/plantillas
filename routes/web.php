@@ -27,10 +27,12 @@ Route::middleware('auth')->group(function () {
     Route::get('/mi-cuenta', [MiCuentaController::class, 'mostrar'])->name('mi-cuenta');
     Route::put('/mi-cuenta/contrasena', [MiCuentaController::class, 'contrasena'])->name('mi-cuenta.contrasena');
 
-    // Asistencia (2026-12-14 A3a consulta; 2026-12-15 A3b captura y validación). Detalle de cada ruta en Web\AsistenciaController.
+    // Asistencia (2026-12-14 A3a consulta; 2026-12-15 A3b captura y validación, A3c cierre del día). Detalle de cada ruta en Web\AsistenciaController.
     Route::get('/asistencia', [AsistenciaController::class, 'index'])->middleware('permiso:asistencia.ver')->name('asistencia');
     Route::prefix('asistencia')->name('asistencia')->controller(AsistenciaController::class)->group(function () {
         Route::post('/validar-dia', 'validarDia')->middleware('permiso:asistencia.validar')->name('.validar-dia');
+        Route::post('/cerrar-dia', 'cerrarDia')->middleware('permiso:asistencia.cerrar')->name('.cerrar-dia');
+        Route::post('/reabrir-dia', 'reabrirDia')->middleware('permiso:asistencia.reabrir')->name('.reabrir-dia');
         Route::get('/persona/{empleado}', 'persona')->whereNumber('empleado')->middleware('permiso:asistencia.ver')->name('.persona');
         Route::put('/persona/{empleado}/dia', 'guardar')->whereNumber('empleado')->middleware('permiso:asistencia.capturar')->name('.dia.guardar');
         Route::post('/persona/{empleado}/validar', 'validar')->whereNumber('empleado')->middleware('permiso:asistencia.validar')->name('.dia.validar');

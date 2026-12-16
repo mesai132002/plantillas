@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Web;
 
 use App\Domains\Asistencia\Models\AsistenciaDiaria;
 use App\Domains\Asistencia\Services\CalendarioPersona;
+use App\Domains\Asistencia\Services\CierreDiario;
 use App\Domains\Asistencia\Services\CuadriculaAsistencia;
 use App\Domains\Asistencia\Services\RegistroAsistencia;
 use App\Domains\Personal\Models\Empleado;
@@ -24,6 +25,8 @@ use Illuminate\Support\Facades\DB;
  *   PUT    /asistencia/persona/{empleado}/dia       asistencia.dia.guardar   asistencia.capturar  poner o corregir el código del día
  *   POST   /asistencia/persona/{empleado}/validar   asistencia.dia.validar   asistencia.validar   validar ese día
  *   DELETE /asistencia/persona/{empleado}/dia       asistencia.dia.quitar    asistencia.capturar  quitar el registro (con motivo)
+ *   POST   /asistencia/cerrar-dia                   asistencia.cerrar-dia    asistencia.cerrar    cerrar el día de un área (A3c)
+ *   POST   /asistencia/reabrir-dia                  asistencia.reabrir-dia   asistencia.reabrir   reabrirlo, con motivo (A3c)
  *
  * Todo lo que escribe pasa por RegistroAsistencia (historial con lo de antes, motivo, RH gana, día cerrado).
  * Comentario de Ivan (2026-12-15): lo que NO se puede (otra área, día de RH, día cerrado) regresa a la pantalla con un aviso del
@@ -31,7 +34,7 @@ use Illuminate\Support\Facades\DB;
  */
 class AsistenciaController
 {
-    public function __construct(private CuadriculaAsistencia $cuadricula, private CalendarioPersona $calendario) {}
+    public function __construct(private CuadriculaAsistencia $cuadricula, private CalendarioPersona $calendario, private CierreDiario $cierres) {}
 
     public function index(Request $r): View|RedirectResponse
     {
@@ -60,6 +63,7 @@ class AsistenciaController
             'areas' => $this->cuadricula->areasParaFiltro($u),
             'todasLasAreas' => $u->tienePermiso('asistencia.todas_las_areas'),
             'puedeValidar' => $u->tienePermiso('asistencia.validar'),
+            'cierres' => $datos['sin_areas'] ? [] : $this->cierres->estado($u, $datos['foco']['fecha'], $areaId),
             'filtro' => $filtro,
         ]);
     }
@@ -93,6 +97,53 @@ class AsistenciaController
 
         return $volver->with('estado', sprintf('Listo: %d %s del %s %s. Desde ahora cuentan para la nómina.', $registros->count(),
             $registros->count() === 1 ? 'registro validado' : 'registros validados', ...$this->diaCorto($d['fecha'])));
+    }
+
+    /** Cerrar el día de un área (A3c). Las reglas y los avisos vienen de CierreDiario. */
+    public function cerrarDia(Request $r): RedirectResponse
+    {
+        $d = $this->validarCierre($r);
+        $volver = $this->volverAlFoco($d);
+        try {
+            $cierre = $this->cierres->cerrar($r->user(), (int) $d['departamento_id'], $d['fecha']);
+        } catch (DomainException $e) {
+            return $volver->with('aviso', $e->getMessage());
+        }
+
+        return $volver->with('estado', sprintf('Listo: día del %s %s cerrado para el área (%d registros). Ya no se puede cambiar sin reabrirlo.',
+            ...[...$this->diaCorto($d['fecha']), $cierre->registros]));
+    }
+
+    /** Reabrir el día de un área, con motivo (A3c). */
+    public function reabrirDia(Request $r): RedirectResponse
+    {
+        $d = $this->validarCierre($r, ['motivo_reabrir' => 'required|string|min:5|max:500'],
+            ['motivo_reabrir.required' => 'Para reabrir un día escribe el motivo.', 'motivo_reabrir.min' => 'El motivo debe tener al menos 5 caracteres.']);
+        $volver = $this->volverAlFoco($d);
+        try {
+            $this->cierres->reabrir($r->user(), (int) $d['departamento_id'], $d['fecha'], $d['motivo_reabrir']);
+        } catch (DomainException $e) {
+            return $volver->with('aviso', $e->getMessage());
+        }
+
+        return $volver->with('estado', 'Listo: día reabierto. Sus registros siguen validados; si alguien cambia uno, queda por validar otra vez.');
+    }
+
+    private function validarCierre(Request $r, array $mas = [], array $mensajes = []): array
+    {
+        return $r->validate([
+            'fecha' => 'required|date_format:Y-m-d',
+            'departamento_id' => 'required|integer|exists:departamentos,id',
+            'periodo' => 'nullable|integer|min:1',
+            'area' => 'nullable|integer|min:1',
+            'buscar' => 'nullable|string|max:100',
+        ] + $mas, $mensajes, ['motivo_reabrir' => 'motivo']);
+    }
+
+    private function volverAlFoco(array $d): RedirectResponse
+    {
+        return redirect()->route('asistencia', array_filter(['periodo' => $d['periodo'] ?? null, 'area' => $d['area'] ?? null,
+            'buscar' => $d['buscar'] ?? null, 'dia' => $d['fecha']]));
     }
 
     public function persona(Request $r, Empleado $empleado): View|RedirectResponse

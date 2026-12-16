@@ -4,18 +4,22 @@ namespace Tests\Feature;
 
 use App\Domains\Asistencia\Models\AsistenciaDiaria;
 use App\Domains\Asistencia\Models\AsistenciaHistorial;
+use App\Domains\Asistencia\Models\CierreAsistencia;
 use App\Domains\Asistencia\Services\RegistroAsistencia;
 use App\Domains\Nomina\Models\PeriodoNomina;
 use App\Domains\Personal\Models\Empleado;
+use App\Domains\Seguridad\Models\EventoBitacora;
 use App\Domains\Seguridad\Models\ParametroSistema;
 use App\Models\User;
 use App\Services\Tablero\Resumen;
 use Database\Seeders\CatalogosSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
- * Pantalla /asistencia (2026-12-14 A3a consulta; 2026-12-15 día en foco, mes de una persona, captura y validación A3b) y la
+ * Pantalla /asistencia (2026-12-14 A3a consulta; 2026-12-15 día en foco, mes de una persona, captura y validación A3b, cierre
+ * del día por área A3c) y la
  * portada con datos reales (H15). Datos 100 % sintéticos.
  * Periodo de prueba: Qna. 24 · 2026 (16-31 dic). Áreas A y B; SYN-700 en A, SYN-701 y SYN-702 en B.
  */
@@ -180,6 +184,76 @@ class AsistenciaWebTest extends TestCase
         $consulta = $this->usuarioCon(['asistencia.ver', 'asistencia.todas_las_areas']);
         $this->actingAs($consulta)->get("/asistencia/persona/{$de700}?dia=2026-12-17")->assertOk()->assertSee('Tu cuenta solo consulta');
         $this->actingAs($consulta)->put("/asistencia/persona/{$de700}/dia", ['fecha' => '2026-12-17', 'codigo' => 'I'])->assertForbidden();
+    }
+
+    public function test_rh_cierra_el_dia_de_un_area_y_lo_reabre_con_motivo(): void
+    {
+        [$a, $b] = $this->muestra();
+        $rh = $this->usuarioCon([...self::RH, 'asistencia.cerrar', 'asistencia.reabrir']);
+        $de700 = Empleado::where('numero_empleado', 'SYN-700')->value('id');
+        $dia = ['fecha' => '2026-12-16'];
+
+        // 16 dic: el área A tiene todo validado (se puede cerrar); la B tiene 1 por validar (no).
+        $this->actingAs($rh)->get('/asistencia?dia=2026-12-16')->assertOk()->assertSee('Cierre del día por área')
+            ->assertViewHas('cierres', fn ($c) => collect($c)->firstWhere('departamento_id', $a->id)['puede_cerrar'] === true
+                && collect($c)->firstWhere('departamento_id', $b->id)['falta'] === 'Faltan 1 por validar.');
+        $this->actingAs($rh)->post('/asistencia/cerrar-dia', $dia + ['departamento_id' => $b->id])->assertSessionHas('aviso');
+        $this->assertFalse(CierreAsistencia::where('departamento_id', $b->id)->exists());
+
+        // Cerrar A: sus registros quedan «cerrado», con huella y evento en la bitácora; ya no se cambian.
+        $this->actingAs($rh)->post('/asistencia/cerrar-dia', $dia + ['departamento_id' => $a->id])->assertSessionHas('estado');
+        $this->assertSame('cerrado', $this->registro('SYN-700', '2026-12-16')->estatus_validacion);
+        $cierre = CierreAsistencia::where('departamento_id', $a->id)->where('fecha', '2026-12-16')->firstOrFail();
+        $this->assertSame(['cerrado', 1], [$cierre->estatus, $cierre->registros]);
+        $this->assertSame(64, strlen($cierre->huella));
+        $this->assertTrue(EventoBitacora::where('accion', 'asistencia.dia_cerrado')->exists());
+        $this->actingAs($rh)->get("/asistencia/persona/{$de700}?dia=2026-12-16")->assertOk()->assertSee('El día está cerrado');
+        $this->actingAs($rh)->put("/asistencia/persona/{$de700}/dia", $dia + ['codigo' => 'A'])->assertSessionHas('aviso');
+        $this->assertSame('R', $this->registro('SYN-700', '2026-12-16')->codigo->clave);
+
+        // Reabrir pide motivo; reabierto, los registros vuelven a «validado» y cada uno deja «reabierto» en el historial.
+        $this->actingAs($rh)->post('/asistencia/reabrir-dia', $dia + ['departamento_id' => $a->id])->assertSessionHasErrors('motivo_reabrir');
+        $this->actingAs($rh)->post('/asistencia/reabrir-dia', $dia + ['departamento_id' => $a->id, 'motivo_reabrir' => 'Llegó un justificante'])
+            ->assertSessionHas('estado');
+        $this->assertSame('validado', $this->registro('SYN-700', '2026-12-16')->estatus_validacion);
+        $this->assertSame('reabierto', $cierre->fresh()->estatus);
+        $this->assertSame('Llegó un justificante', AsistenciaHistorial::where('empleado_id', $de700)->where('accion', 'reabierto')->value('motivo'));
+
+        // Se puede volver a cerrar (la misma fila).
+        $this->actingAs($rh)->post('/asistencia/cerrar-dia', $dia + ['departamento_id' => $a->id])->assertSessionHas('estado');
+        $this->assertSame(1, CierreAsistencia::where('departamento_id', $a->id)->count());
+    }
+
+    public function test_el_jefe_cierra_y_reabre_solo_sus_areas_y_no_con_la_nomina_autorizada(): void
+    {
+        [$a, $b] = $this->muestra();
+        $jefe = $this->usuarioCon([...self::JEFE, 'asistencia.cerrar', 'asistencia.reabrir'], [$a]);
+        $sinCierre = $this->usuarioCon(self::JEFE, [$a]);
+        $rh = $this->usuarioCon([...self::RH, 'asistencia.cerrar', 'asistencia.reabrir']);
+        $dia = ['fecha' => '2026-12-16', 'departamento_id' => $a->id];
+
+        // 2026-12-16 (Ivan): el rol jefe_area del catálogo ya cierra y reabre.
+        $permisos = \App\Domains\Seguridad\Models\Rol::where('clave', 'jefe_area')->firstOrFail()->permisos()->pluck('clave')->all();
+        $this->assertContains('asistencia.cerrar', $permisos);
+        $this->assertContains('asistencia.reabrir', $permisos);
+
+        // Una cuenta sin esos permisos ve el estado pero no cierra (403 con el diseño si llega a la ruta).
+        $this->actingAs($sinCierre)->get('/asistencia?dia=2026-12-16')->assertOk()->assertSee('Listo para cerrar (tu cuenta no cierra días).');
+        $this->actingAs($sinCierre)->post('/asistencia/cerrar-dia', $dia)->assertForbidden();
+
+        // El jefe cierra y reabre su área; la de otra área, no (aviso, sin cambios).
+        $this->actingAs($jefe)->post('/asistencia/cerrar-dia', ['fecha' => '2026-12-16', 'departamento_id' => $b->id])->assertSessionHas('aviso');
+        $this->assertFalse(CierreAsistencia::where('departamento_id', $b->id)->exists());
+        $this->actingAs($jefe)->post('/asistencia/cerrar-dia', $dia)->assertSessionHas('estado');
+        $this->actingAs($jefe)->post('/asistencia/reabrir-dia', $dia + ['motivo_reabrir' => 'Faltaba un justificante'])->assertSessionHas('estado');
+        $this->assertSame($jefe->id, (int) CierreAsistencia::where('departamento_id', $a->id)->value('reabierto_por'));
+
+        // Con la nómina del periodo autorizada, el día cerrado ya no se reabre.
+        $this->actingAs($jefe)->post('/asistencia/cerrar-dia', $dia)->assertSessionHas('estado');
+        DB::table('nominas')->insert(['periodo_nomina_id' => PeriodoNomina::value('id'), 'estatus' => 'autorizada',
+            'creada_por' => $jefe->id, 'autorizada_por' => $rh->id, 'created_at' => now(), 'updated_at' => now()]);
+        $this->actingAs($rh)->post('/asistencia/reabrir-dia', $dia + ['motivo_reabrir' => 'Prueba de reapertura'])->assertSessionHas('aviso');
+        $this->assertSame('cerrado', CierreAsistencia::where('departamento_id', $a->id)->value('estatus'));
     }
 
     private function registro(string $numero, string $fecha): AsistenciaDiaria

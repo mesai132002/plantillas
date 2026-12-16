@@ -6,6 +6,8 @@
       1. Filtros.
       2. Barra del DÍA EN FOCO (comentario de Ivan): ← día anterior · el día · día siguiente →, sus cifras y «Validar los N del día»
          (POST /asistencia/validar-dia, pide confirmación con data-confirmar → public/js/tablero-ui.js).
+         Debajo (A3c, 2026-12-15): «Cierre del día por área»: una fila por área con su estado y «Cerrar el día» (POST
+         /asistencia/cerrar-dia) o «Reabrir» con motivo (POST /asistencia/reabrir-dia). Datos: CierreDiario::estado → $cierres.
       3. Cuatro cifras del periodo.
       4. Resumen por código (también es la leyenda): plegable; cerrado en el teléfono, abierto en escritorio (data-abierto-escritorio).
       5. Cuadrícula (x-ui.cuadricula): tocar un día → la persona en ese día (asistencia/persona) para capturar, corregir o validar.
@@ -80,6 +82,62 @@
                 </form>
             @elseif($puedeValidar && $foco['registros'] > 0 && $foco['por_validar'] === 0)
                 <x-ui.estatus tipo="ok">Todo el día validado</x-ui.estatus>
+            @endif
+            @if($cierres)
+                @php $cerradas = collect($cierres)->where('cerrado', true)->count(); @endphp
+                <details class="ui-cierres" @if(count($cierres) <= 4) open @endif>
+                    <summary>
+                        <b>Cierre del día por área</b>
+                        <small>{{ $cerradas }} de {{ count($cierres) }} {{ count($cierres) === 1 ? 'área cerrada' : 'áreas cerradas' }} · un día cerrado ya no se cambia sin reabrirlo</small>
+                    </summary>
+                    <ul>
+                        @foreach($cierres as $c)
+                            <li @class(['ui-cierre-cerrado' => $c['cerrado']])>
+                                <span class="ui-cierre-area">
+                                    <b>{{ $c['area'] }}</b>
+                                    <small>{{ number_format($c['registros']) }} {{ $c['registros'] === 1 ? 'registro' : 'registros' }}@if($c['cerrado']) · cerró {{ $c['cerro'] ?? '—' }}, {{ $c['cerrado_en'] }}@endif</small>
+                                </span>
+                                @if($c['cerrado'])
+                                    <x-ui.estatus tipo="ok">🔒 Cerrado</x-ui.estatus>
+                                    @if($c['puede_reabrir'])
+                                        <details class="ui-quitar ui-cierre-reabrir">
+                                            <summary>Reabrir</summary>
+                                            <form method="post" action="{{ route('asistencia.reabrir-dia') }}" class="ui-form"
+                                                data-confirmar="¿Reabrir el {{ $foco['corto'] }} para {{ $c['area'] }}? Queda en la bitácora con tu motivo.">
+                                                @csrf
+                                                <input type="hidden" name="fecha" value="{{ $foco['fecha'] }}">
+                                                <input type="hidden" name="departamento_id" value="{{ $c['departamento_id'] }}">
+                                                @foreach($base as $nombre => $valor)<input type="hidden" name="{{ $nombre }}" value="{{ $valor }}">@endforeach
+                                                <div class="ui-campo">
+                                                    <label for="motivo-reabrir-{{ $c['departamento_id'] }}">Motivo <span aria-hidden="true">*</span></label>
+                                                    <input id="motivo-reabrir-{{ $c['departamento_id'] }}" name="motivo_reabrir" required minlength="5" maxlength="500"
+                                                        placeholder="P. ej. llegó la incapacidad de una persona">
+                                                </div>
+                                                <button type="submit" class="ui-btn ui-btn-borde ui-btn-peligro">Reabrir el día</button>
+                                            </form>
+                                        </details>
+                                    @endif
+                                @else
+                                    @if($c['reabierto'])<x-ui.estatus tipo="revision" title="{{ $c['motivo_reapertura'] }}">Reabierto</x-ui.estatus>@endif
+                                    @if($c['puede_cerrar'])
+                                        <form method="post" action="{{ route('asistencia.cerrar-dia') }}"
+                                            data-confirmar="¿Cerrar el {{ $foco['corto'] }} para {{ $c['area'] }}? Sus {{ $c['registros'] }} registros ya no se podrán cambiar sin reabrirlo.">
+                                            @csrf
+                                            <input type="hidden" name="fecha" value="{{ $foco['fecha'] }}">
+                                            <input type="hidden" name="departamento_id" value="{{ $c['departamento_id'] }}">
+                                            @foreach($base as $nombre => $valor)<input type="hidden" name="{{ $nombre }}" value="{{ $valor }}">@endforeach
+                                            <button type="submit" class="ui-btn ui-btn-vino">🔒 Cerrar el día</button>
+                                        </form>
+                                    @elseif($c['falta'])
+                                        <small class="ui-cierre-falta">{{ $c['falta'] }}</small>
+                                    @else
+                                        <small class="ui-cierre-falta">Listo para cerrar (tu cuenta no cierra días).</small>
+                                    @endif
+                                @endif
+                            </li>
+                        @endforeach
+                    </ul>
+                </details>
             @endif
             <p class="ui-foco-pista">Toca el número de un día para ponerlo en foco, o un día de una persona para verlo y corregirlo.
                 <span class="ui-solo-telefono-texto">En el teléfono cada tarjeta enseña la {{ $foco['semana'] }}.</span></p>
