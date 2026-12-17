@@ -3,9 +3,11 @@
 namespace App\Http\Controllers\Web;
 
 use App\Domains\Asistencia\Models\AsistenciaDiaria;
+use App\Domains\Asistencia\Models\CodigoAsistencia;
 use App\Domains\Asistencia\Services\CalendarioPersona;
 use App\Domains\Asistencia\Services\CierreDiario;
 use App\Domains\Asistencia\Services\CuadriculaAsistencia;
+use App\Domains\Asistencia\Services\JornadaAsistencia;
 use App\Domains\Asistencia\Services\RegistroAsistencia;
 use App\Domains\Personal\Models\Empleado;
 use DomainException;
@@ -23,10 +25,15 @@ use Illuminate\Support\Facades\DB;
  *   GET    /asistencia/persona/{empleado}           asistencia.persona       asistencia.ver       mes de una persona + día elegido
  *          ?mes=AAAA-MM ?dia=AAAA-MM-DD
  *   PUT    /asistencia/persona/{empleado}/dia       asistencia.dia.guardar   asistencia.capturar  poner o corregir el código del día
+ *          (2026-12-16, A3f: + hora de salida; las horas van con los códigos que cuentan como asistencia —A, C, R—; en «R» sin
+ *          minutos, se calculan con su horario)
  *   POST   /asistencia/persona/{empleado}/validar   asistencia.dia.validar   asistencia.validar   validar ese día
  *   DELETE /asistencia/persona/{empleado}/dia       asistencia.dia.quitar    asistencia.capturar  quitar el registro (con motivo)
  *   POST   /asistencia/cerrar-dia                   asistencia.cerrar-dia    asistencia.cerrar    cerrar el día de un área (A3c)
  *   POST   /asistencia/reabrir-dia                  asistencia.reabrir-dia   asistencia.reabrir   reabrirlo, con motivo (A3c)
+ *   Importar desde un archivo (A3d, 2026-12-16): /asistencia/importar… → Web\ImportacionAsistenciaController.
+ *   Horarios (A3f, 2026-12-16): /asistencia/horarios… → Web\HorariosController. Permisos por horas: /asistencia/permisos… →
+ *   Web\PermisosHorasController.
  *
  * Todo lo que escribe pasa por RegistroAsistencia (historial con lo de antes, motivo, RH gana, día cerrado).
  * Comentario de Ivan (2026-12-15): lo que NO se puede (otra área, día de RH, día cerrado) regresa a la pantalla con un aviso del
@@ -34,9 +41,12 @@ use Illuminate\Support\Facades\DB;
  */
 class AsistenciaController
 {
-    public function __construct(private CuadriculaAsistencia $cuadricula, private CalendarioPersona $calendario, private CierreDiario $cierres) {}
+    // 2026-12-17: los servicios con memoria (CuadriculaAsistencia, CalendarioPersona y CierreDiario guardan horarios y permisos
+    // ya leídos, vía JornadaAsistencia) se piden en cada método y no en el constructor. Laravel conserva la instancia del
+    // controlador entre peticiones del mismo proceso (las pruebas, o un servidor que no reinicie por petición); en el constructor
+    // esa memoria se quedaba de una petición a la otra y un permiso recién registrado no aparecía en el día.
 
-    public function index(Request $r): View|RedirectResponse
+    public function index(Request $r, CuadriculaAsistencia $cuadricula, CierreDiario $cierres): View|RedirectResponse
     {
         $d = $r->validate([
             'periodo' => 'nullable|integer|min:1',
@@ -51,25 +61,28 @@ class AsistenciaController
                 ->with('aviso', 'Esa área no está entre tus áreas autorizadas; te mostramos las tuyas.');
         }
         $buscar = trim((string) ($d['buscar'] ?? ''));
-        $periodo = $this->cuadricula->periodo(isset($d['periodo']) ? (int) $d['periodo'] : null);
-        $datos = $this->cuadricula->consultar($u, $periodo, $areaId, $buscar !== '' ? $buscar : null, $d['dia'] ?? null);
+        $periodo = $cuadricula->periodo(isset($d['periodo']) ? (int) $d['periodo'] : null);
+        $datos = $cuadricula->consultar($u, $periodo, $areaId, $buscar !== '' ? $buscar : null, $d['dia'] ?? null);
         $filtro = ['periodo' => $periodo['id'], 'area' => $areaId, 'buscar' => $buscar, 'dia' => $datos['foco']['fecha']];
 
         // Para «← Volver a la cuadrícula» desde la página de una persona (una dirección nuestra, nunca una que llegue de fuera).
         $r->session()->put('asistencia.volver', $r->fullUrl());
 
         return view('asistencia.index', $datos + [
-            'periodos' => $this->cuadricula->periodos(),
-            'areas' => $this->cuadricula->areasParaFiltro($u),
+            'periodos' => $cuadricula->periodos(),
+            'areas' => $cuadricula->areasParaFiltro($u),
             'todasLasAreas' => $u->tienePermiso('asistencia.todas_las_areas'),
             'puedeValidar' => $u->tienePermiso('asistencia.validar'),
-            'cierres' => $datos['sin_areas'] ? [] : $this->cierres->estado($u, $datos['foco']['fecha'], $areaId),
+            'puedeImportar' => $u->tienePermiso('asistencia.importar'),
+            'puedeHorarios' => $u->tienePermiso('asistencia.horarios'),
+            'puedePermisos' => $u->tienePermiso('asistencia.capturar') || $u->tienePermiso('asistencia.permisos_autorizar'),
+            'cierres' => $datos['sin_areas'] ? [] : $cierres->estado($u, $datos['foco']['fecha'], $areaId),
             'filtro' => $filtro,
         ]);
     }
 
     /** «Validar los N del día»: todo lo «por validar» de ese día que esta cuenta puede validar, dentro del filtro. Todo o nada. */
-    public function validarDia(Request $r, RegistroAsistencia $servicio): RedirectResponse
+    public function validarDia(Request $r, RegistroAsistencia $servicio, CuadriculaAsistencia $cuadricula): RedirectResponse
     {
         $d = $r->validate([
             'fecha' => 'required|date_format:Y-m-d',
@@ -85,7 +98,7 @@ class AsistenciaController
             return $volver->with('aviso', 'No puedes validar en esa área.');
         }
 
-        $registros = $this->cuadricula->porValidarDelDia($u, $d['fecha'], $areaId, filled($d['buscar'] ?? null) ? trim($d['buscar']) : null);
+        $registros = $cuadricula->porValidarDelDia($u, $d['fecha'], $areaId, filled($d['buscar'] ?? null) ? trim($d['buscar']) : null);
         if ($registros->isEmpty()) {
             return $volver->with('aviso', 'Ese día no tiene registros por validar que tú puedas validar.');
         }
@@ -100,12 +113,12 @@ class AsistenciaController
     }
 
     /** Cerrar el día de un área (A3c). Las reglas y los avisos vienen de CierreDiario. */
-    public function cerrarDia(Request $r): RedirectResponse
+    public function cerrarDia(Request $r, CierreDiario $cierres): RedirectResponse
     {
         $d = $this->validarCierre($r);
         $volver = $this->volverAlFoco($d);
         try {
-            $cierre = $this->cierres->cerrar($r->user(), (int) $d['departamento_id'], $d['fecha']);
+            $cierre = $cierres->cerrar($r->user(), (int) $d['departamento_id'], $d['fecha']);
         } catch (DomainException $e) {
             return $volver->with('aviso', $e->getMessage());
         }
@@ -115,13 +128,13 @@ class AsistenciaController
     }
 
     /** Reabrir el día de un área, con motivo (A3c). */
-    public function reabrirDia(Request $r): RedirectResponse
+    public function reabrirDia(Request $r, CierreDiario $cierres): RedirectResponse
     {
         $d = $this->validarCierre($r, ['motivo_reabrir' => 'required|string|min:5|max:500'],
             ['motivo_reabrir.required' => 'Para reabrir un día escribe el motivo.', 'motivo_reabrir.min' => 'El motivo debe tener al menos 5 caracteres.']);
         $volver = $this->volverAlFoco($d);
         try {
-            $this->cierres->reabrir($r->user(), (int) $d['departamento_id'], $d['fecha'], $d['motivo_reabrir']);
+            $cierres->reabrir($r->user(), (int) $d['departamento_id'], $d['fecha'], $d['motivo_reabrir']);
         } catch (DomainException $e) {
             return $volver->with('aviso', $e->getMessage());
         }
@@ -146,42 +159,52 @@ class AsistenciaController
             'buscar' => $d['buscar'] ?? null, 'dia' => $d['fecha']]));
     }
 
-    public function persona(Request $r, Empleado $empleado): View|RedirectResponse
+    public function persona(Request $r, Empleado $empleado, CalendarioPersona $calendario): View|RedirectResponse
     {
         $d = $r->validate(['mes' => 'nullable|date_format:Y-m', 'dia' => 'nullable|date_format:Y-m-d']);
         $u = $r->user();
-        if (! $this->calendario->puedeVer($u, $empleado)) {
+        if (! $calendario->puedeVer($u, $empleado)) {
             return redirect()->route('asistencia')->with('aviso', 'Esa persona no está en tus áreas.');
         }
         $mes = $d['mes'] ?? (isset($d['dia']) ? substr($d['dia'], 0, 7) : now()->format('Y-m'));
 
-        return view('asistencia.persona', $this->calendario->mes($u, $empleado, $mes, $d['dia'] ?? null) + [
+        return view('asistencia.persona', $calendario->mes($u, $empleado, $mes, $d['dia'] ?? null) + [
             'empleado' => $empleado,
             'volver' => $r->session()->get('asistencia.volver', route('asistencia')),
         ]);
     }
 
-    public function guardar(Request $r, Empleado $empleado, RegistroAsistencia $servicio): RedirectResponse
+    public function guardar(Request $r, Empleado $empleado, RegistroAsistencia $servicio, JornadaAsistencia $jornada): RedirectResponse
     {
         $d = $r->validate([
             'fecha' => 'required|date_format:Y-m-d',
             'codigo' => 'required|string|exists:codigos_asistencia,clave',
             'hora_llegada' => ['nullable', 'regex:/^([01]\d|2[0-3]):[0-5]\d$/'],
+            'hora_salida' => ['nullable', 'regex:/^([01]\d|2[0-3]):[0-5]\d$/'],
             'minutos_retardo' => 'nullable|integer|min:0|max:1440',
             'observaciones' => 'nullable|string|max:500',
             'motivo' => 'nullable|string|max:500',
-        ], [], ['codigo' => 'código', 'hora_llegada' => 'hora de llegada', 'minutos_retardo' => 'minutos de retardo']);
+        ], [], ['codigo' => 'código', 'hora_llegada' => 'hora de llegada', 'hora_salida' => 'hora de salida', 'minutos_retardo' => 'minutos de retardo']);
         [$volver, $dia] = $this->volverAlDia($r, $empleado, $d['fecha']);
         if ($dia['motivo_no']) {
             return $volver->with('aviso', $dia['motivo_no']);
         }
         $u = $r->user();
         $actual = AsistenciaDiaria::where('empleado_id', $empleado->id)->where('fecha', $d['fecha'])->with('codigo')->first();
+        // Las horas solo van con los códigos que cuentan como asistencia (A, C, R); los minutos, solo con «R».
+        $conHoras = (bool) CodigoAsistencia::where('clave', $d['codigo'])->value('cuenta_como_asistencia');
         $esRetardo = $d['codigo'] === 'R';
-        $nuevo = ['codigo' => $d['codigo'], 'hora_llegada' => $esRetardo ? ($d['hora_llegada'] ?? null) : null,
-            'minutos_retardo' => $esRetardo ? (int) ($d['minutos_retardo'] ?? 0) : 0, 'observaciones' => filled($d['observaciones'] ?? null) ? trim($d['observaciones']) : null];
+        $llegada = $conHoras ? ($d['hora_llegada'] ?? null) : null;
+        $minutos = $esRetardo && filled($d['minutos_retardo'] ?? null) ? (int) $d['minutos_retardo'] : 0;
+        if ($esRetardo && ! filled($d['minutos_retardo'] ?? null) && $llegada) {
+            $minutos = $jornada->minutosRetardo($empleado->id, $d['fecha'], $llegada) ?? 0;   // con su horario
+        }
+        $nuevo = ['codigo' => $d['codigo'], 'hora_llegada' => $llegada, 'hora_salida' => $conHoras ? ($d['hora_salida'] ?? null) : null,
+            'minutos_retardo' => $minutos, 'observaciones' => filled($d['observaciones'] ?? null) ? trim($d['observaciones']) : null];
+        $hora = fn ($h) => filled($h) ? substr((string) $h, 0, 5) : null;
         if ($actual && $actual->codigo?->clave === $nuevo['codigo'] && (int) $actual->minutos_retardo === $nuevo['minutos_retardo']
-            && substr((string) $actual->hora_llegada, 0, 5) === (string) $nuevo['hora_llegada'] && $actual->observaciones === $nuevo['observaciones']) {
+            && $hora($actual->hora_llegada) === $hora($nuevo['hora_llegada']) && $hora($actual->hora_salida) === $hora($nuevo['hora_salida'])
+            && $actual->observaciones === $nuevo['observaciones']) {
             return $volver->with('aviso', 'No hubo cambios: el día ya tenía esos datos.');
         }
 
@@ -241,9 +264,10 @@ class AsistenciaController
     /** Regreso a la página de la persona en ese día, y lo que esta cuenta puede hacer ahí (mismas reglas que la pantalla). */
     private function volverAlDia(Request $r, Empleado $empleado, string $fecha): array
     {
-        $datos = $this->calendario->mes($r->user(), $empleado, substr($fecha, 0, 7), $fecha);
+        $calendario = app(CalendarioPersona::class);   // nuevo en cada petición (ver arriba de la clase)
+        $datos = $calendario->mes($r->user(), $empleado, substr($fecha, 0, 7), $fecha);
         $volver = redirect()->to(route('asistencia.persona', ['empleado' => $empleado->id, 'mes' => substr($fecha, 0, 7), 'dia' => $fecha]).'#dia');
-        if (! $this->calendario->puedeVer($r->user(), $empleado)) {
+        if (! $calendario->puedeVer($r->user(), $empleado)) {
             $datos['dia']['motivo_no'] ??= 'Esa persona no está en tus áreas.';
             $datos['dia']['puede_validar'] = false;
         }

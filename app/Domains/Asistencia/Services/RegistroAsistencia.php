@@ -31,7 +31,7 @@ class RegistroAsistencia
     /**
      * Pone o corrige el código de una persona en un día.
      *
-     * @param  array{codigo:string|int, fuente:string, departamento_id?:?int, hora_llegada?:?string, minutos_retardo?:int,
+     * @param  array{codigo:string|int, fuente:string, departamento_id?:?int, hora_llegada?:?string, hora_salida?:?string, minutos_retardo?:int,
      *               es_automatico?:bool, observaciones?:?string, clave_origen?:?string, lote_id?:?int, datos_origen?:?array}  $datos
      *               codigo: clave (A, F, B…) o número (1-11). fuente: area | rh | reloj | sistema.
      * @return array{resultado:string, registro:?AsistenciaDiaria}  resultado: creado | corregido | reemplazado_rh | rechazado_rh | duplicado
@@ -55,6 +55,7 @@ class RegistroAsistencia
                 'fuente' => $fuente,
                 'departamento_id' => $datos['departamento_id'] ?? null,
                 'hora_llegada' => $datos['hora_llegada'] ?? null,
+                'hora_salida' => $datos['hora_salida'] ?? null,
                 'minutos_retardo' => (int) ($datos['minutos_retardo'] ?? 0),
                 'es_automatico' => (bool) ($datos['es_automatico'] ?? false),
                 'observaciones' => $datos['observaciones'] ?? null,
@@ -80,7 +81,7 @@ class RegistroAsistencia
             if ($actual->fuente === 'rh' && $fuente !== 'rh') {
                 // RH gana: no se reemplaza, pero el intento queda guardado (colisión).
                 $this->historial($actual->id, $empleado->id, $fecha, 'rechazado_rh', $this->foto($actual),
-                    ['codigo' => $codigo->clave] + array_intersect_key($nuevo, array_flip(['fuente', 'departamento_id', 'hora_llegada', 'clave_origen', 'lote_id'])),
+                    ['codigo' => $codigo->clave] + array_intersect_key($nuevo, array_flip(['fuente', 'departamento_id', 'hora_llegada', 'hora_salida', 'clave_origen', 'lote_id'])),
                     $motivo ?? 'Ya hay un registro de RH para ese día', $usuario);
 
                 return ['resultado' => 'rechazado_rh', 'registro' => $actual];
@@ -163,7 +164,7 @@ class RegistroAsistencia
 
         return [
             'codigo' => $r->codigo?->clave, 'fuente' => $r->fuente, 'departamento_id' => $r->departamento_id,
-            'hora_llegada' => $r->hora_llegada, 'minutos_retardo' => $r->minutos_retardo, 'es_automatico' => (bool) $r->es_automatico,
+            'hora_llegada' => $r->hora_llegada, 'hora_salida' => $r->hora_salida, 'minutos_retardo' => $r->minutos_retardo, 'es_automatico' => (bool) $r->es_automatico,
             'estatus_validacion' => $r->estatus_validacion, 'observaciones' => $r->observaciones, 'clave_origen' => $r->clave_origen,
             'lote_id' => $r->lote_id, 'capturado_por' => $r->capturado_por, 'modificado_por' => $r->modificado_por,
             'validado_por' => $r->validado_por,

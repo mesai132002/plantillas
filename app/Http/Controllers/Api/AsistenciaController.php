@@ -67,6 +67,7 @@ class AsistenciaController
             'codigo' => 'required',
             'departamento_id' => 'nullable|integer|exists:departamentos,id',
             'hora_llegada' => ['nullable', 'regex:/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/'],
+            'hora_salida' => ['nullable', 'regex:/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/'],
             'minutos_retardo' => 'nullable|integer|min:0|max:1440',
             'observaciones' => 'nullable|string|max:500',
             'motivo' => 'nullable|string|max:500',
@@ -79,7 +80,7 @@ class AsistenciaController
         try {
             $res = $registro->guardar($empleado, $d['fecha'], [
                 'codigo' => $d['codigo'], 'fuente' => $u->tienePermiso('asistencia.todas_las_areas') ? 'rh' : 'area',
-                'departamento_id' => $departamentoId, 'hora_llegada' => $d['hora_llegada'] ?? null,
+                'departamento_id' => $departamentoId, 'hora_llegada' => $d['hora_llegada'] ?? null, 'hora_salida' => $d['hora_salida'] ?? null,
                 'minutos_retardo' => $d['minutos_retardo'] ?? 0, 'observaciones' => $d['observaciones'] ?? null,
             ], $u, $d['motivo'] ?? null);
         } catch (DomainException $e) {

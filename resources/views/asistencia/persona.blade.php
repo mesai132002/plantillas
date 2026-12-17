@@ -5,10 +5,13 @@
     Izquierda: el mes (x-ui.calendario-mes) y sus conteos. Derecha (#dia): el día elegido —lo que tiene, validar, registrar o
     corregir, quitar— y su historial. En el teléfono va uno debajo del otro y los enlaces del calendario bajan a #dia.
     Formularios:
-      PUT    asistencia.dia.guardar  código (+ hora y minutos si es «R»), observaciones, motivo (obligatorio si ya estaba validado)
+      PUT    asistencia.dia.guardar  código (+ horas de llegada y salida si cuenta como asistencia —A, C, R—; minutos si es «R»: vacíos
+                                     se calculan con su horario), observaciones, motivo (obligatorio si ya estaba validado)
       POST   asistencia.dia.validar
       DELETE asistencia.dia.quitar   motivo_quitar (obligatorio)
     Si la cuenta no puede (otra área, día de RH, día cerrado, solo consulta), el panel lo dice y no enseña los formularios.
+    Jornada (2026-12-16, A3f): el horario que le toca y por qué (ResolutorHorario), si cumplió con la llegada y la salida, lo que
+    cubre un permiso autorizado y los permisos por horas del día, con «Registrar permiso por horas» → asistencia/permisos.
 --}}
 @extends('layouts.app')
 
@@ -20,6 +23,8 @@
     $r = $dia['registro'];
     $estados = ['capturado' => ['pendiente', 'Por validar'], 'validado' => ['ok', 'Validado'], 'cerrado' => ['revision', 'Día cerrado']];
     $fuentes = ['area' => 'el área', 'rh' => 'RH', 'reloj' => 'el reloj', 'sistema' => 'el sistema'];
+    $j = $dia['jornada'];
+    $conHoras = $codigos->where('cuenta_como_asistencia', true)->pluck('clave')->implode(' ');
 @endphp
 
 @section('contenido')
@@ -66,6 +71,7 @@
                             @if($r['automatico']) · automático @endif
                             @if($r['minutos_retardo'] > 0) · {{ $r['minutos_retardo'] }} min de retardo @endif
                             @if($r['hora_llegada']) · llegó {{ $r['hora_llegada'] }} @endif
+                            @if($r['hora_salida']) · salió {{ $r['hora_salida'] }} @endif
                         </small>
                         @if($r['valido'])<small>Validó {{ $r['valido'] }} · {{ $r['validado_en'] }}</small>@endif
                         @if($r['observaciones'])<small>Observaciones: {{ $r['observaciones'] }}</small>@endif
@@ -74,6 +80,53 @@
             @else
                 <p class="ui-vacio ui-sin-margen">Este día no tiene registro.</p>
             @endif
+
+            {{-- Jornada: horario, si cumplió y permisos por horas --}}
+            <section class="ui-jornada" aria-label="Jornada del día">
+                <h3 class="ui-subtitulo">Jornada</h3>
+                @if($j['horario'])
+                    <p class="ui-jornada-horario"><b>{{ $j['horario']['horas'] }}</b> <span>{{ $j['horario']['por_que'] }}</span>
+                        <small>Tolerancia {{ $j['horario']['tolerancia_min'] }} min al entrar · {{ $j['horario']['tolerancia_salida_min'] }} min al salir · descansa {{ $j['horario']['descanso'] }}</small></p>
+                    @if($j['horario']['es_descanso'])<small class="ui-campo-ayuda">Según su horario, este día es de descanso.</small>@endif
+                    @if($j['evaluacion'])
+                        <p class="ui-jornada-resumen">{{ $j['evaluacion']['resumen'] }}</p>
+                        <ul class="ui-jornada-marcas">
+                            @foreach($j['evaluacion']['alertas'] as $alerta)<li><x-ui.estatus tipo="revision">⚠ {{ $alerta }}</x-ui.estatus></li>@endforeach
+                            @foreach($j['evaluacion']['cubierto'] as $cubre)<li><x-ui.estatus tipo="ok">✓ {{ $cubre }}</x-ui.estatus></li>@endforeach
+                            @if($j['evaluacion']['estado'] === 'completa')<li><x-ui.estatus tipo="ok">✓ Cumplió su jornada</x-ui.estatus></li>@endif
+                        </ul>
+                        @if($j['evaluacion']['estado'] === 'incompleta')
+                            <small class="ui-campo-ayuda">Revísalo antes de validar: si tenía permiso, regístralo abajo; si no, puedes cambiar el código con el motivo.</small>
+                        @elseif($j['evaluacion']['estado'] === 'sin_salida')
+                            <small class="ui-campo-ayuda">Falta la hora de salida para revisar la jornada completa.</small>
+                        @elseif($j['evaluacion']['estado'] === 'sin_llegada')
+                            <small class="ui-campo-ayuda">Falta la hora de llegada para revisar la jornada completa.</small>
+                        @endif
+                    @elseif($r)
+                        <small class="ui-campo-ayuda">Sin horas registradas: con la hora de llegada y la de salida se revisa si cumplió.</small>
+                    @endif
+                @else
+                    <p class="ui-vacio ui-sin-margen">Todavía no hay un horario que le aplique. RH lo pone en «Horarios».</p>
+                @endif
+
+                <h4 class="ui-jornada-titulo">Permisos por horas</h4>
+                @if($j['permisos'])
+                    <ul class="ui-jornada-permisos">
+                        @foreach($j['permisos'] as $p)
+                            <li>
+                                <b>{{ $p['horas'] }}</b>
+                                <x-ui.estatus :tipo="$p['estado_tipo']">{{ $p['estado_texto'] }}</x-ui.estatus>
+                                <small>{{ $p['motivo'] }}@if($p['folio']) · folio {{ $p['folio'] }}@endif @if($p['motivo_rechazo']) · rechazo: {{ $p['motivo_rechazo'] }}@endif</small>
+                            </li>
+                        @endforeach
+                    </ul>
+                @else
+                    <small class="ui-campo-ayuda">Sin permisos este día.</small>
+                @endif
+                @if($dia['puede_pedir_permiso'])
+                    <a class="ui-enlace ui-jornada-pedir" href="{{ route('asistencia.permisos', ['empleado' => $empleado->id, 'fecha' => $dia['fecha']]) }}">+ Registrar permiso por horas</a>
+                @endif
+            </section>
 
             @if($dia['motivo_no'])
                 <x-ui.aviso titulo="Solo consulta:">{{ $dia['motivo_no'] }}</x-ui.aviso>
@@ -93,9 +146,13 @@
                     <input type="hidden" name="fecha" value="{{ $dia['fecha'] }}">
                     <h3 class="ui-subtitulo">{{ $r ? 'Corregir el día' : 'Registrar el día' }}</h3>
                     <x-ui.selector-codigo :codigos="$codigos" :valor="$r['clave'] ?? null" />
-                    <div class="ui-form-linea ui-sin-margen" data-solo-codigo="R">
+                    <div class="ui-form-linea ui-sin-margen" data-solo-codigo="{{ $conHoras }}">
                         <x-ui.campo etiqueta="Hora de llegada" nombre="hora_llegada" tipo="time" :valor="$r['hora_llegada'] ?? null" />
-                        <x-ui.campo etiqueta="Minutos de retardo" nombre="minutos_retardo" tipo="number" :valor="$r['minutos_retardo'] ?? null" min="0" max="1440" />
+                        <x-ui.campo etiqueta="Hora de salida" nombre="hora_salida" tipo="time" :valor="$r['hora_salida'] ?? null" />
+                    </div>
+                    <div class="ui-form-linea ui-sin-margen" data-solo-codigo="R">
+                        <x-ui.campo etiqueta="Minutos de retardo" nombre="minutos_retardo" tipo="number" :valor="($r['minutos_retardo'] ?? 0) ?: null" min="0" max="1440"
+                            ayuda="Si lo dejas vacío, se calcula con la hora de llegada y su horario." />
                     </div>
                     <x-ui.campo etiqueta="Observaciones (opcional)" nombre="observaciones" :valor="$r['observaciones'] ?? null" maxlength="500"
                         placeholder="Folio del justificante, incapacidad, oficio…" />

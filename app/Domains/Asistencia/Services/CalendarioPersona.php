@@ -23,6 +23,9 @@ use Illuminate\Support\Facades\DB;
  *   validar   asistencia.validar  + lo mismo, y el registro está «por validar»
  *   RH gana   si RH ya registró el día, el área no lo cambia (se guardaría como choque): se avisa antes
  *   cerrado   un día cerrado no se toca hasta reabrirlo (A3c)
+ * 2026-12-16 (A3f): cada día dice además su jornada (JornadaAsistencia): el horario que le toca y por qué, si cumplió con la
+ * llegada y la salida, y sus permisos por horas. Un día con llegada tarde o salida antes SIN permiso autorizado lleva aviso (no
+ * cambia el código: quien valida decide).
  */
 class CalendarioPersona
 {
@@ -31,7 +34,7 @@ class CalendarioPersona
         'rechazado_rh' => 'Choque: RH ya tenía el día', 'quitado' => 'Quitó', 'validado' => 'Validó', 'reabierto' => 'Reabrió',
     ];
 
-    public function __construct(private CuadriculaAsistencia $cuadricula) {}
+    public function __construct(private CuadriculaAsistencia $cuadricula, private JornadaAsistencia $jornada) {}
 
     /** ¿Esta cuenta puede ver a la persona? (RH: siempre; jefe: si sus áreas la capturaron alguna vez o está adscrita en ellas). */
     public function puedeVer(User $u, Empleado $e): bool
@@ -64,6 +67,7 @@ class CalendarioPersona
         $registros = AsistenciaDiaria::where('empleado_id', $e->id)->whereBetween('fecha', [$inicio->toDateString(), $fin->toDateString()])
             ->when($areas !== null, fn ($q) => $q->whereIn('departamento_id', $areas))
             ->get()->keyBy(fn ($r) => $r->fecha->format('Y-m-d'));
+        $this->jornada->precargar([$e->id], $inicio->toDateString(), $fin->toDateString());
         $festivos = DiaFestivo::whereBetween('fecha', [$inicio->toDateString(), $fin->toDateString()])->pluck('nombre', 'fecha')
             ->mapWithKeys(fn ($n, $f) => [CarbonImmutable::parse($f)->toDateString() => $n]);
 
@@ -83,7 +87,8 @@ class CalendarioPersona
                 $semana[] = ['fecha' => $fecha, 'numero' => $d->day, 'en_mes' => $enMes, 'hoy' => $fecha === $hoy,
                     'elegido' => $fecha === $dia, 'fin_de_semana' => $d->isWeekend(), 'festivo' => $festivos[$fecha] ?? null,
                     'texto' => CuadriculaAsistencia::DIAS[$d->dayOfWeek].' '.$d->day.' '.CuadriculaAsistencia::MESES[$d->month - 1],
-                    'celda' => $c ? ['clave' => $c->clave, 'color' => $c->color, 'estatus' => $r->estatus_validacion, 'nombre' => $c->nombre] : null];
+                    'celda' => $c ? ['clave' => $c->clave, 'color' => $c->color, 'estatus' => $r->estatus_validacion, 'nombre' => $c->nombre,
+                        'alerta' => ($this->jornada->evaluar($e->id, $fecha, $r->hora_llegada, $r->hora_salida)['estado'] ?? null) === 'incompleta'] : null];
             }
             $semanas[] = $semana;
         }
@@ -136,7 +141,8 @@ class CalendarioPersona
             'registro' => $r && $c ? [
                 'clave' => $c->clave, 'nombre' => $c->nombre, 'color' => $c->color, 'tratamiento' => $c->tratamiento,
                 'estatus' => $r->estatus_validacion, 'fuente' => $r->fuente, 'automatico' => $r->es_automatico,
-                'hora_llegada' => $r->hora_llegada ? substr((string) $r->hora_llegada, 0, 5) : null, 'minutos_retardo' => (int) $r->minutos_retardo,
+                'hora_llegada' => $r->hora_llegada ? substr((string) $r->hora_llegada, 0, 5) : null,
+                'hora_salida' => $r->hora_salida ? substr((string) $r->hora_salida, 0, 5) : null, 'minutos_retardo' => (int) $r->minutos_retardo,
                 'observaciones' => $r->observaciones,
                 'capturo' => $nombres[$r->capturado_por] ?? ($r->es_automatico ? 'El sistema' : null),
                 'modifico' => $nombres[$r->modificado_por] ?? null,
@@ -147,6 +153,8 @@ class CalendarioPersona
             'puede_validar' => $motivoNo === null && $r !== null && $r->estatus_validacion === 'capturado' && $u->tienePermiso('asistencia.validar'),
             'motivo_no' => $motivoNo,
             'pide_motivo' => $r !== null && $r->estatus_validacion === 'validado',
+            'jornada' => $this->jornada->delDia($e->id, $fecha, $r?->hora_llegada, $r?->hora_salida),
+            'puede_pedir_permiso' => $puedeArea && $u->tienePermiso('asistencia.capturar'),
             'historial' => ($r !== null || $puedeArea || $esRh) ? $this->historial($e->id, $fecha) : [],
         ];
     }

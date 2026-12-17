@@ -11,6 +11,9 @@
       3. Cuatro cifras del periodo.
       4. Resumen por código (también es la leyenda): plegable; cerrado en el teléfono, abierto en escritorio (data-abierto-escritorio).
       5. Cuadrícula (x-ui.cuadricula): tocar un día → la persona en ese día (asistencia/persona) para capturar, corregir o validar.
+    Arriba a la derecha (A3d, 2026-12-16): «Importar archivo» → asistencia/importar (con el permiso asistencia.importar).
+    (A3f, 2026-12-16): «Permisos por horas» → asistencia/permisos y «Horarios» → asistencia/horarios (RH). En la cuadrícula, un
+    punto en la celda = jornada por revisar (llegó tarde o salió antes sin permiso autorizado).
 --}}
 @extends('layouts.app')
 
@@ -27,6 +30,17 @@
         <div>
             <h1>Asistencia</h1>
             <p class="ui-sub">{{ $periodo['etiqueta'] }} · {{ $todasLasAreas ? 'todas las áreas' : 'tus áreas' }}</p>
+        </div>
+        <div class="ui-acciones-cabeza">
+            @if($puedePermisos)
+                <x-ui.boton tipo="borde" :href="route('asistencia.permisos')" icono="◔">Permisos por horas</x-ui.boton>
+            @endif
+            @if($puedeHorarios)
+                <x-ui.boton tipo="borde" :href="route('asistencia.horarios')" icono="◷">Horarios</x-ui.boton>
+            @endif
+            @if($puedeImportar)
+                <x-ui.boton tipo="borde" :href="route('asistencia.importar')" icono="⇪">Importar archivo</x-ui.boton>
+            @endif
         </div>
     </div>
 
@@ -173,6 +187,7 @@
                 <x-ui.codigo clave="A" color="ok" estatus="capturado" detalle="Ejemplo: por validar" /> por validar
                 <x-ui.codigo clave="A" color="ok" estatus="cerrado" detalle="Ejemplo: día cerrado" /> día cerrado
                 <span class="ui-codigo-vacio" aria-hidden="true">·</span> sin registro
+                <span class="ui-celda ui-celda-alerta ui-leyenda-alerta" aria-hidden="true"><x-ui.codigo clave="A" color="ok" estatus="capturado" decorativo /></span> revisar jornada (llegó tarde o salió antes sin permiso)
             </p>
         </details>
 

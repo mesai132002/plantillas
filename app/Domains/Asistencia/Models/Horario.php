@@ -3,25 +3,112 @@
 namespace App\Domains\Asistencia\Models;
 
 use App\Domains\Organizacion\Models\Departamento;
+use App\Domains\Organizacion\Models\Puesto;
+use App\Domains\Personal\Models\Empleado;
+use App\Domains\Personal\Models\TipoTrabajador;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-/** Horario por área (o general) con tolerancia y límite de retardo; antes estaban escritos en config/nomina.php. */
+/**
+ * Horario con tolerancia y límite de retardo (antes escrito en config/nomina.php).
+ * 2026-12-16 (A3f, Ivan): por CAPAS. A quién aplica lo dicen departamento_id, tipo_trabajador_id, puesto_id y empleado_id; el que
+ * decide para una persona en una fecha es App\Domains\Asistencia\Services\ResolutorHorario (de lo más particular a lo general).
+ */
 class Horario extends Model
 {
+    /** Capas, de la que más gana a la que menos. */
+    public const CAPAS = [
+        'persona' => 'Una persona',
+        'puesto' => 'Un puesto',
+        'area_tipo' => 'Un área y un tipo de trabajador',
+        'area' => 'Un área',
+        'tipo' => 'Un tipo de trabajador',
+        'general' => 'Todo el Ayuntamiento',
+    ];
+
+    public const DIAS = ['L' => 'lunes', 'M' => 'martes', 'X' => 'miércoles', 'J' => 'jueves', 'V' => 'viernes', 'S' => 'sábado', 'D' => 'domingo'];
+
     protected $table = 'horarios';
     protected $guarded = ['id'];
-    protected $casts = ['vigente_desde' => 'date', 'vigente_hasta' => 'date'];
+    protected $casts = ['vigente_desde' => 'date', 'vigente_hasta' => 'date', 'tolerancia_min' => 'integer',
+        'limite_falta_min' => 'integer', 'tolerancia_salida_min' => 'integer'];
 
     public function departamento(): BelongsTo
     {
         return $this->belongsTo(Departamento::class);
     }
 
-    /** El horario vigente de un área en una fecha; si el área no tiene, el general (departamento_id null). */
+    public function tipoTrabajador(): BelongsTo
+    {
+        return $this->belongsTo(TipoTrabajador::class);
+    }
+
+    public function puesto(): BelongsTo
+    {
+        return $this->belongsTo(Puesto::class);
+    }
+
+    public function empleado(): BelongsTo
+    {
+        return $this->belongsTo(Empleado::class);
+    }
+
+    /** persona | puesto | area_tipo | area | tipo | general */
+    public function capa(): string
+    {
+        return match (true) {
+            $this->empleado_id !== null => 'persona',
+            $this->puesto_id !== null => 'puesto',
+            $this->departamento_id !== null && $this->tipo_trabajador_id !== null => 'area_tipo',
+            $this->departamento_id !== null => 'area',
+            $this->tipo_trabajador_id !== null => 'tipo',
+            default => 'general',
+        };
+    }
+
+    /** «Área DEMO A · Confianza», «Puesto AUXILIAR», «SYN-0001 PERSONA…», «Todo el Ayuntamiento». */
+    public function aQuien(): string
+    {
+        return match ($this->capa()) {
+            'persona' => trim(($this->empleado?->numero_empleado ?? '').' '.($this->empleado?->nombre_completo ?? '')),
+            'puesto' => 'Puesto '.($this->puesto?->nombre ?? '—'),
+            'area_tipo' => ($this->departamento?->nombre ?? '—').' · '.($this->tipoTrabajador?->nombre ?? '—'),
+            'area' => $this->departamento?->nombre ?? '—',
+            'tipo' => $this->tipoTrabajador?->nombre ?? '—',
+            default => 'Todo el Ayuntamiento',
+        };
+    }
+
+    public function vigenteEn(string $fecha): bool
+    {
+        return $this->vigente_desde->toDateString() <= $fecha && ($this->vigente_hasta === null || $this->vigente_hasta->toDateString() >= $fecha);
+    }
+
+    /** «08:00–15:00» */
+    public function horas(): string
+    {
+        return substr((string) $this->entrada, 0, 5).'–'.substr((string) $this->salida, 0, 5);
+    }
+
+    /** «sábado y domingo» */
+    public function descansoTexto(): string
+    {
+        $dias = array_values(array_filter(array_map(fn ($l) => self::DIAS[trim($l)] ?? null, explode(',', (string) $this->descanso))));
+        if ($dias === []) {
+            return 'ninguno';
+        }
+        $ultimo = array_pop($dias);
+
+        return $dias ? implode(', ', $dias).' y '.$ultimo : $ultimo;
+    }
+
+    /**
+     * El horario GENERAL o de un ÁREA vigente en una fecha (como antes de las capas; lo usa la muestra sintética).
+     * Para una persona usar ResolutorHorario, que mira todas las capas.
+     */
     public static function vigente(?int $departamentoId, string $fecha): ?self
     {
-        $q = fn ($dep) => static::query()
+        $q = fn ($dep) => static::query()->whereNull('empleado_id')->whereNull('puesto_id')->whereNull('tipo_trabajador_id')
             ->where(fn ($w) => $dep === null ? $w->whereNull('departamento_id') : $w->where('departamento_id', $dep))
             ->where('vigente_desde', '<=', $fecha)
             ->where(fn ($w) => $w->whereNull('vigente_hasta')->orWhere('vigente_hasta', '>=', $fecha))

@@ -31,6 +31,8 @@ class CatalogosSeeder extends Seeder
         'asistencia.cerrar' => 'Cerrar el día de un área',
         'asistencia.reabrir' => 'Reabrir un día cerrado (con motivo)',
         'asistencia.todas_las_areas' => 'Ver y capturar todas las áreas; lo que captura cuenta como RH',
+        'asistencia.horarios' => 'Poner y cambiar horarios (general, por tipo de trabajador, área, puesto o persona)',
+        'asistencia.permisos_autorizar' => 'Autorizar o rechazar permisos por horas',
         'nomina.crear' => 'Crear la nómina de un periodo',
         'nomina.calcular' => 'Calcular o recalcular (versión nueva) una nómina',
         'nomina.enviar' => 'Enviar una nómina calculada a revisión',
@@ -56,9 +58,10 @@ class CatalogosSeeder extends Seeder
         $todos = array_keys(self::PERMISOS);
         $roles = [
             'superadmin' => ['Superadministrador', 'Todos los permisos; no autoriza la nómina que él mismo creó o calculó.', $todos],
-            'rh' => ['Recursos Humanos', 'Personal, nombramientos y asistencia de todas las áreas; valida y cierra.',
+            // 2026-12-16 (A3f, Ivan): RH pone los horarios y autoriza los permisos por horas que registra el área.
+            'rh' => ['Recursos Humanos', 'Personal, nombramientos y asistencia de todas las áreas; valida y cierra; horarios y permisos por horas.',
                 ['personal.ver', 'personal.editar', 'asistencia.ver', 'asistencia.capturar', 'asistencia.importar', 'asistencia.validar',
-                    'asistencia.cerrar', 'asistencia.reabrir', 'asistencia.todas_las_areas']],
+                    'asistencia.cerrar', 'asistencia.reabrir', 'asistencia.todas_las_areas', 'asistencia.horarios', 'asistencia.permisos_autorizar']],
             // 2026-12-16 (Ivan): el jefe también cierra y reabre (con motivo) el día de SUS áreas.
             'jefe_area' => ['Jefe de área', 'Captura, corrige, valida, cierra y reabre la asistencia de sus áreas (usuario_departamento); queda quién lo hizo.',
                 ['asistencia.ver', 'asistencia.capturar', 'asistencia.importar', 'asistencia.validar', 'asistencia.cerrar', 'asistencia.reabrir']],
@@ -119,6 +122,7 @@ class CatalogosSeeder extends Seeder
             ['VACACIONES', 'Vacaciones', 'V', true, false],
             ['COMISION', 'Comisión', 'C', true, false],
             ['DIA_ECONOMICO', 'Día económico', 'DE', true, false],
+            ['PERMISO_HORAS', 'Permiso por horas (llegar tarde o salir antes)', null, true, false],   // 2026-12-16 (A3f): no cambia el código del día
         ] as [$clave, $nombre, $c, $goce, $afecta]) {
             TipoIncidencia::updateOrCreate(['clave' => $clave], ['nombre' => $nombre, 'codigo_asistencia_id' => $codigo($c),
                 'con_goce_sueldo' => $goce, 'afecta_pago' => $afecta]);

@@ -525,3 +525,124 @@ a.ui-calendario-dia:hover { border-color: var(--ui-arena); }
 @media (max-width: 720px) {
     .ui-cierres li form, .ui-cierres li form .ui-btn { width: 100%; justify-content: center; }
 }
+
+/* §22 Asistencia A3d (2026-12-16): importar archivo (asistencia/importar, asistencia/lote, x-ui.pasos-importar) */
+.ui-pasos { list-style: none; margin: 0 0 18px; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ui-paso { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: #fff; border: 1px solid var(--ui-linea); border-radius: 12px; font-size: 12px; }
+.ui-paso b { display: block; }
+.ui-paso small { display: block; color: var(--ui-gris); font-size: 10.5px; }
+.ui-paso-numero {
+    width: 28px; height: 28px; flex: none; border-radius: 50%; display: grid; place-items: center; font-weight: 900;
+    background: #faf8f5; color: var(--ui-gris); border: 1px solid var(--ui-linea);
+}
+.ui-paso-actual { border-color: var(--ui-vino); box-shadow: 0 0 0 1px var(--ui-vino); }
+.ui-paso-actual .ui-paso-numero { background: var(--ui-vino); color: #fff; border-color: var(--ui-vino); }
+.ui-paso-hecho .ui-paso-numero { background: #eaf2ec; color: #2f5a43; border-color: #cfe2d5; }
+.ui-paso-error { border-color: #e3a1b2; background: #fff8f9; }
+.ui-paso-error .ui-paso-numero { background: #8a1230; color: #fff; border-color: #8a1230; }
+.ui-paso-pendiente { opacity: .75; }
+
+.ui-importar { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 17px; align-items: start; }
+.ui-archivo {
+    position: relative; display: grid; justify-items: center; gap: 4px; padding: 28px 16px; text-align: center; cursor: pointer;
+    border: 2px dashed var(--ui-arena); border-radius: 14px; background: #fdfbf7; transition: background .15s ease, border-color .15s ease;
+}
+.ui-archivo:hover, .ui-archivo-encima { background: var(--ui-vino-claro); border-color: var(--ui-vino); }
+.ui-archivo:has(input:focus-visible) { outline: 3px solid var(--ui-dorado); outline-offset: 2px; }
+.ui-archivo-error { border-color: #a3123a; background: #fff8f9; }
+.ui-archivo-icono { font-size: 28px; color: var(--ui-vino); line-height: 1; }
+.ui-archivo b { font-size: 13px; color: var(--ui-tinta); word-break: break-all; }
+.ui-archivo small { color: var(--ui-gris); font-size: 10.5px; }
+.ui-archivo input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+.ui-importar-codigos { margin-top: 14px; }
+.ui-importar-codigos .ui-mes-resumen { margin-top: 10px; }
+.ui-importar-notas { margin: 14px 0 0; padding-left: 18px; font-size: 11.5px; color: var(--ui-gris); display: grid; gap: 4px; }
+
+.ui-efectos { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.ui-efectos li { padding: 8px 12px; border-radius: 10px; background: #faf8f5; border: 1px solid #f0eae4; font-size: 12px; }
+.ui-efectos li b { font-size: 16px; margin-right: 4px; color: var(--ui-vino); }
+.ui-efecto-nuevo { background: #f6faf7 !important; border-color: #cfe2d5 !important; }
+.ui-efecto-cambia_validado, .ui-efecto-rh_gana { background: #fff8f9 !important; border-color: #f1c9d3 !important; }
+.ui-importar-aplicar { margin-top: 6px; }
+.ui-importar-botones { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.ui-importar-descartar { margin-top: 10px; }
+.ui-importar-otra { margin-top: 12px; }
+
+.ui-pestanas { display: flex; gap: 4px; background: #faf8f5; border: 1px solid var(--ui-linea); border-radius: 10px; padding: 3px; }
+.ui-pestanas a { padding: 6px 10px; border-radius: 8px; font-size: 11.5px; font-weight: 800; color: var(--ui-gris); text-decoration: none; }
+.ui-pestanas a[aria-current="page"] { background: #fff; color: var(--ui-vino); box-shadow: 0 1px 3px #3f182d1a; }
+.ui-tabla-lote td { vertical-align: top; }
+.ui-fila-error { background: #fffafb; }
+.ui-fila-error td:first-child { box-shadow: inset 3px 0 #d98aa0; }
+.ui-fila-errores { margin: 0; padding-left: 16px; color: #8a1230; font-weight: 700; font-size: 11.5px; }
+.ui-gris { color: var(--ui-gris); }
+.ui-tabla-lote small.ui-gris { display: block; margin-top: 3px; font-size: 10.5px; }
+
+@media (max-width: 1100px) {
+    .ui-importar { grid-template-columns: 1fr; }
+}
+@media (max-width: 720px) {
+    .ui-pasos { gap: 4px; }
+    .ui-paso { flex-direction: column; text-align: center; gap: 4px; padding: 8px 4px; }
+    .ui-paso small { display: none; }
+    .ui-importar-botones .ui-btn, .ui-importar-descartar .ui-btn { width: 100%; justify-content: center; }
+    .ui-pestanas { width: 100%; }
+    .ui-pestanas a { flex: 1; text-align: center; }
+}
+
+/* §23 Asistencia A3f (2026-12-16): jornada del día, horarios por capas (asistencia/horarios), permisos por horas (asistencia/permisos) */
+[data-solo-si][hidden] { display: none !important; }
+.ui-acciones-cabeza { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.ui-celda-alerta { position: relative; }
+.ui-celda-alerta::after {
+    content: ""; position: absolute; top: 0; right: 0; width: 8px; height: 8px; border-radius: 50%;
+    background: #c97a00; box-shadow: 0 0 0 2px #fff;
+}
+.ui-leyenda-alerta { vertical-align: middle; margin-left: 10px; }
+
+.ui-jornada { margin: 14px 0 4px; padding: 12px 14px; border: 1px solid var(--ui-linea); border-radius: 12px; background: #fdfbf8; }
+.ui-jornada .ui-subtitulo { margin-top: 0; }
+.ui-jornada-horario { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.ui-jornada-horario b { font-size: 18px; color: var(--ui-vino); font-variant-numeric: tabular-nums; }
+.ui-jornada-horario small { flex-basis: 100%; color: var(--ui-gris); font-size: 10.5px; }
+.ui-jornada-resumen { margin: 10px 0 6px; font-weight: 800; }
+.ui-jornada-marcas, .ui-jornada-permisos { list-style: none; margin: 0 0 6px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.ui-jornada-permisos { flex-direction: column; }
+.ui-jornada-permisos li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12px; }
+.ui-jornada-permisos small { flex-basis: 100%; color: var(--ui-gris); font-size: 10.5px; }
+.ui-jornada-titulo { margin: 12px 0 6px; font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--ui-gris); }
+.ui-jornada-pedir { display: inline-block; margin-top: 6px; font-weight: 800; }
+
+.ui-capas { list-style: none; margin: 0 0 14px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.ui-capas li { padding: 5px 10px; border-radius: 999px; background: #fff; border: 1px solid var(--ui-linea); font-size: 11px; }
+.ui-capas li b { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: 4px; border-radius: 50%; background: var(--ui-vino); color: #fff; font-size: 10px; }
+.ui-capas-persona { margin: 12px 0 8px; }
+.ui-cadena { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.ui-cadena li { display: grid; grid-template-columns: minmax(150px, 220px) 1fr auto; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 9px; border: 1px solid #f0eae4; font-size: 12px; }
+.ui-cadena-capa { font-weight: 800; color: var(--ui-gris); font-size: 11px; }
+.ui-cadena-gana { border-color: var(--ui-vino) !important; background: var(--ui-vino-claro); }
+.ui-cadena-gana .ui-cadena-capa { color: var(--ui-vino); }
+.ui-cadena-vacia { opacity: .55; }
+.ui-cadena small { color: var(--ui-gris); }
+.ui-capa-etiqueta { display: block; font-size: 9.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--ui-arena); font-weight: 800; }
+.ui-tabla-horarios td small, .ui-tabla-permisos td small { display: block; }
+.ui-horario-acciones, .ui-permiso-acciones { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; }
+
+.ui-capa-opciones { border: 0; margin: 0 0 12px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.ui-capa-opciones label { position: relative; display: block; padding: 10px 12px; border: 1px solid var(--ui-linea); border-radius: 10px; background: #fff; cursor: pointer; }
+.ui-capa-opciones label small { display: block; color: var(--ui-gris); font-size: 10.5px; margin-top: 2px; }
+.ui-capa-opciones input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.ui-capa-opciones label:has(input:checked) { border-color: var(--ui-vino); background: var(--ui-vino-claro); box-shadow: 0 0 0 1px var(--ui-vino); }
+.ui-capa-opciones label:has(input:focus-visible) { outline: 3px solid var(--ui-dorado); outline-offset: 1px; }
+.ui-dias-descanso { border: 0; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.ui-dias-descanso legend { font-size: 11px; font-weight: 800; margin-bottom: 6px; padding: 0; }
+
+.ui-plantilla-botones { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.ui-plantilla-pista { margin-top: 0; }
+
+@media (max-width: 720px) {
+    .ui-acciones-cabeza { justify-content: stretch; width: 100%; }
+    .ui-acciones-cabeza .ui-btn { flex: 1 1 auto; justify-content: center; }
+    .ui-cadena li { grid-template-columns: 1fr; gap: 2px; }
+    .ui-horario-acciones .ui-btn, .ui-permiso-acciones .ui-btn { width: 100%; justify-content: center; }
+}

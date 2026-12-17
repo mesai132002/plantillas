@@ -7,6 +7,7 @@ use App\Domains\Asistencia\Models\Checada;
 use App\Domains\Asistencia\Models\DiaFestivo;
 use App\Domains\Asistencia\Models\Horario;
 use App\Domains\Asistencia\Services\ClasificadorAsistencia;
+use App\Domains\Asistencia\Services\ResolutorHorario;
 use App\Domains\Asistencia\Services\RegistroAsistencia;
 use App\Domains\Nomina\Models\ConceptoNomina;
 use App\Domains\Nomina\Models\PeriodoNomina;
@@ -36,6 +37,9 @@ use Illuminate\Support\Facades\DB;
  * 2026-24 (16-31 dic) con checadas y la asistencia que propone el clasificador (la primera semana ya validada por RH), dos conceptos
  * de nómina y cuentas de prueba: admin.demo, rh.demo, jefe.demo (área DEMO-A), nomina.demo y autoriza.demo @example.test,
  * todas con la contraseña de la cuenta demo del README. Se puede correr otra vez: lo que ya existe no se duplica.
+ * 2026-12-16 (A3f): capas de horario (ÁREA DEMO C 08:00-15:00; SYN-0007 10:00-17:00), hora de salida en cada día, algunas salidas
+ * antes de hora y dos permisos por horas (SYN-0003 el 17, autorizado; SYN-0012 el 18, por autorizar). Las horas de salida y las
+ * salidas antes solo salen en una base recién hecha (migrate:fresh --seed); capas y permisos se agregan también al volver a correrlo.
  */
 class DatosSinteticosSeeder extends Seeder
 {
@@ -73,6 +77,9 @@ class DatosSinteticosSeeder extends Seeder
         Horario::firstOrCreate(['departamento_id' => null, 'vigente_desde' => '2026-01-01'],
             ['nombre' => 'GENERAL DEMO', 'entrada' => '09:00', 'salida' => '16:00', 'descanso' => 'S,D', 'tolerancia_min' => 10,
                 'limite_falta_min' => 30, 'fundamento' => 'SINTÉTICO: validar con RH']);
+        Horario::firstOrCreate(['departamento_id' => $areas[2]->id, 'tipo_trabajador_id' => null, 'vigente_desde' => '2026-01-01'],
+            ['nombre' => 'ÁREA C MATUTINO (DEMO)', 'entrada' => '08:00', 'salida' => '15:00', 'descanso' => 'S,D', 'tolerancia_min' => 10,
+                'limite_falta_min' => 30, 'tolerancia_salida_min' => 5, 'fundamento' => 'SINTÉTICO: validar con RH']);
         DiaFestivo::firstOrCreate(['fecha' => '2026-12-25', 'departamento_id' => null], ['nombre' => 'NAVIDAD (DEMO)', 'fundamento' => 'SINTÉTICO']);
 
         $tipos = TipoTrabajador::pluck('id', 'clave');
@@ -96,6 +103,18 @@ class DatosSinteticosSeeder extends Seeder
             $empleados[$i] = [$e, $area];
         }
 
+        Horario::firstOrCreate(['empleado_id' => $empleados[7][0]->id, 'vigente_desde' => '2026-01-01'],
+            ['nombre' => 'HORARIO ESPECIAL (DEMO)', 'entrada' => '10:00', 'salida' => '17:00', 'descanso' => 'S,D', 'tolerancia_min' => 10,
+                'limite_falta_min' => 30, 'tolerancia_salida_min' => 5, 'fundamento' => 'SINTÉTICO']);
+        if ($permisoHoras = TipoIncidencia::where('clave', 'PERMISO_HORAS')->value('id')) {
+            Incidencia::firstOrCreate(['empleado_id' => $empleados[3][0]->id, 'tipo_incidencia_id' => $permisoHoras, 'fecha_inicio' => '2026-12-17'],
+                ['fecha_fin' => '2026-12-17', 'hora_inicio' => '15:00', 'hora_fin' => '16:00', 'dias' => 0, 'folio' => 'SYN-PH-0001',
+                    'observaciones' => 'Cita médica (DEMO)', 'registrado_por' => $jefe->id, 'autorizado_por' => $rh->id, 'autorizado_en' => now()]);
+            Incidencia::firstOrCreate(['empleado_id' => $empleados[12][0]->id, 'tipo_incidencia_id' => $permisoHoras, 'fecha_inicio' => '2026-12-18'],
+                ['fecha_fin' => '2026-12-18', 'hora_inicio' => '09:00', 'hora_fin' => '10:00', 'dias' => 0,
+                    'observaciones' => 'Trámite personal (DEMO)', 'registrado_por' => $rh->id]);
+        }
+
         $vacaciones = TipoIncidencia::where('clave', 'VACACIONES')->first();
         Incidencia::firstOrCreate(['empleado_id' => $empleados[5][0]->id, 'tipo_incidencia_id' => $vacaciones->id, 'fecha_inicio' => '2026-12-22'],
             ['fecha_fin' => '2026-12-24', 'dias' => 3, 'folio' => 'SYN-VAC-0001', 'registrado_por' => $rh->id, 'autorizado_por' => $rh->id, 'autorizado_en' => now()]);
@@ -115,18 +134,26 @@ class DatosSinteticosSeeder extends Seeder
             return;   // la asistencia de muestra ya está
         }
         $registro = app(RegistroAsistencia::class);
-        $horario = Horario::vigente(null, '2026-12-16');
-        $clasificador = new ClasificadorAsistencia($horario->tolerancia_min, $horario->limite_falta_min);
-        $entrada = substr((string) $horario->entrada, 0, 5);
+        $resolutor = app(ResolutorHorario::class);
+        $hhmm = fn (int $m) => sprintf('%02d:%02d', intdiv($m, 60), $m % 60);
+        $minutos = fn (string $h) => (int) substr($h, 0, 2) * 60 + (int) substr($h, 3, 2);
         for ($dia = 16; $dia <= 31; $dia++) {
             $fecha = "2026-12-{$dia}";
             $festivo = DiaFestivo::where('fecha', $fecha)->exists();
             foreach ($empleados as $i => [$e, $area]) {
+                // El horario de cada persona (capas): general, el del área C o el suyo propio.
+                $horario = $resolutor->para($e->id, $fecha)['horario'];
+                $clasificador = new ClasificadorAsistencia($horario->tolerancia_min, $horario->limite_falta_min);
+                $entrada = substr((string) $horario->entrada, 0, 5);
                 $checadas = [];
                 if (! $horario->esDescanso($fecha) && ! $festivo && mt_rand(0, 19) !== 0) {
-                    $checadas[] = sprintf('09:%02d', [0, 0, 0, 5, 18, 45][mt_rand(0, 5)]);
+                    $checadas[] = $hhmm($minutos($entrada) + [0, 0, 0, 5, 18, 45][mt_rand(0, 5)]);
                     if (mt_rand(0, 24) !== 0) {
-                        $checadas[] = '16:0'.mt_rand(0, 9);
+                        $antes = mt_rand(0, 14) === 0 ? 40 : 0;   // de vez en cuando sale antes (la pantalla lo avisa)
+                        if ($i === 3 && $dia === 17) {
+                            $antes = 60;   // sale a las 15:00 con permiso autorizado
+                        }
+                        $checadas[] = $hhmm($minutos(substr((string) $horario->salida, 0, 5)) - $antes + mt_rand(0, 9));
                     }
                 }
                 foreach ($checadas as $h) {
@@ -135,9 +162,9 @@ class DatosSinteticosSeeder extends Seeder
                 $incidencia = ($i === 5 && $dia >= 22 && $dia <= 24) ? 'V' : null;
                 // SYN-0030 (área C) aparece desde el 28 en la lista del área A: el clasificador propone B (alerta, no baja).
                 $areaCaptura = ($i === 30 && $dia >= 28) ? $areas[0] : $area;
-                [$clave, $minutos] = $clasificador->clasificar($entrada, $checadas, $horario->esDescanso($fecha), $festivo, $incidencia, $areaCaptura->id !== $area->id);
+                [$clave, $retardo] = $clasificador->clasificar($entrada, $checadas, $horario->esDescanso($fecha), $festivo, $incidencia, $areaCaptura->id !== $area->id);
                 $r = $registro->guardar($e, $fecha, ['codigo' => $clave, 'fuente' => 'reloj', 'departamento_id' => $areaCaptura->id,
-                    'hora_llegada' => $checadas[0] ?? null, 'minutos_retardo' => $minutos, 'es_automatico' => true,
+                    'hora_llegada' => $checadas[0] ?? null, 'hora_salida' => $checadas[1] ?? null, 'minutos_retardo' => $retardo, 'es_automatico' => true,
                     'clave_origen' => "SYN-RELOJ-{$e->numero_empleado}-{$fecha}"], $admin);
                 if ($dia <= 22 && $r['registro']) {
                     $registro->validar($r['registro'], $rh);   // la primera semana ya revisada por RH

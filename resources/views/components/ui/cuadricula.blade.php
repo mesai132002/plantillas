@@ -3,7 +3,8 @@
     Reutilizable (asistencia por área, expediente de una persona).
     Props:
       dias        lista de ['fecha', 'numero', 'inicial', 'texto', 'fin_de_semana', 'festivo', 'foco', 'hoy', 'semana_foco']
-      filas       lista de ['id', 'numero', 'nombre', 'area', 'celdas' => [fecha => null | ['clave', 'color', 'estatus', 'detalle']], 'por_validar']
+      filas       lista de ['id', 'numero', 'nombre', 'area', 'celdas' => [fecha => null | ['clave', 'color', 'estatus', 'detalle', 'alerta']], 'por_validar']
+                  alerta (2026-12-16, A3f): llegó tarde o salió antes sin permiso autorizado → punto de aviso en la celda
       urlDia      fn(string $fecha): string            al tocar el encabezado de un día, lo pone en foco
       urlCelda    fn(int $empleadoId, string $fecha): string   al tocar un día de una persona: su mes con ese día abierto
     Escritorio y tableta: tabla con la persona fija a la izquierda; la columna del día en foco se resalta y public/js/tablero-ui.js
@@ -44,7 +45,7 @@
                         @php $c = $f['celdas'][$d['fecha']] ?? null; @endphp
                         <td data-et="{{ $d['inicial'] }} {{ $d['numero'] }}"
                             @class(['ui-dia-fin' => $d['fin_de_semana'], 'ui-dia-festivo' => $d['festivo'], 'ui-dia-foco' => $d['foco'], 'ui-dia-hoy' => $d['hoy'], 'ui-fuera-semana' => ! $d['semana_foco']])>
-                            <a class="ui-celda" href="{{ $urlCelda($f['id'], $d['fecha']) }}"
+                            <a @class(['ui-celda', 'ui-celda-alerta' => $c['alerta'] ?? false]) href="{{ $urlCelda($f['id'], $d['fecha']) }}"
                                 aria-label="{{ $f['nombre'] }}, {{ $c ? $c['detalle'] : $d['texto'].': sin registro' }}"
                                 title="{{ $c ? $c['detalle'] : $d['texto'].': sin registro' }}">
                                 @if($c)

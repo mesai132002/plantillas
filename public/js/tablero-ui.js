@@ -7,6 +7,8 @@
  *  4. details[data-abierto-escritorio]: abierto en escritorio, cerrado en el teléfono (≤720 px) al cargar.
  *  5. form[data-confirmar="pregunta"]: pide confirmación antes de enviar (validar el día, quitar un registro).
  *  6. [data-selector-codigo] + [data-solo-codigo="R"]: lo que solo aplica a un código se enseña cuando ese código está elegido.
+ *     Puede ser una lista separada por espacios (data-solo-codigo="A C R", 2026-12-16: las horas de llegada y salida).
+ *  8. [data-elige] + [data-solo-si="area area_tipo"] (2026-12-16, horarios): enseña solo los campos de la opción elegida.
  * Sin onclick en el HTML (deja la puerta abierta a una Content-Security-Policy estricta).
  */
 (function () {
@@ -88,7 +90,7 @@
     function camposDeCodigo(form) {
         var elegido = form.querySelector('[data-selector-codigo] input:checked');
         form.querySelectorAll('[data-solo-codigo]').forEach(function (bloque) {
-            bloque.hidden = !elegido || elegido.value !== bloque.getAttribute('data-solo-codigo');
+            bloque.hidden = !elegido || bloque.getAttribute('data-solo-codigo').split(' ').indexOf(elegido.value) === -1;
         });
     }
     document.querySelectorAll('[data-selector-codigo]').forEach(function (sel) {
@@ -96,5 +98,33 @@
         if (!form) return;
         camposDeCodigo(form);
         sel.addEventListener('change', function () { camposDeCodigo(form); });
+    });
+
+    // 7. Subir archivo (asistencia/importar, A3d): enseñar el nombre del archivo elegido y marcar la caja al arrastrar encima
+    document.querySelectorAll('input[type=file][data-archivo]').forEach(function (entrada) {
+        var caja = entrada.closest('label');
+        var nombre = caja && caja.querySelector('[data-archivo-nombre]');
+        entrada.addEventListener('change', function () {
+            if (nombre && entrada.files.length) nombre.textContent = entrada.files[0].name;
+        });
+        ['dragenter', 'dragover'].forEach(function (ev) {
+            entrada.addEventListener(ev, function () { caja.classList.add('ui-archivo-encima'); });
+        });
+        ['dragleave', 'drop'].forEach(function (ev) {
+            entrada.addEventListener(ev, function () { caja.classList.remove('ui-archivo-encima'); });
+        });
+    });
+    // 8. Horarios (2026-12-16): «¿A quién aplica?» enseña solo los campos de esa opción (sin JavaScript se ven todos)
+    function camposElegidos(form) {
+        var elegido = form.querySelector('[data-elige] input:checked');
+        form.querySelectorAll('[data-solo-si]').forEach(function (bloque) {
+            bloque.hidden = !elegido || bloque.getAttribute('data-solo-si').split(' ').indexOf(elegido.value) === -1;
+        });
+    }
+    document.querySelectorAll('[data-elige]').forEach(function (grupo) {
+        var form = grupo.closest('form');
+        if (!form) return;
+        camposElegidos(form);
+        grupo.addEventListener('change', function () { camposElegidos(form); });
     });
 })();

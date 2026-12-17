@@ -2,7 +2,10 @@
 use App\Http\Controllers\Web\AdministracionController;
 use App\Http\Controllers\Web\AsistenciaController;
 use App\Http\Controllers\Web\CuentasController;
+use App\Http\Controllers\Web\HorariosController;
+use App\Http\Controllers\Web\ImportacionAsistenciaController;
 use App\Http\Controllers\Web\MiCuentaController;
+use App\Http\Controllers\Web\PermisosHorasController;
 use App\Http\Controllers\Web\SesionController;
 use App\Http\Controllers\Web\TableroController;
 use Illuminate\Support\Facades\Route;
@@ -37,6 +40,38 @@ Route::middleware('auth')->group(function () {
         Route::put('/persona/{empleado}/dia', 'guardar')->whereNumber('empleado')->middleware('permiso:asistencia.capturar')->name('.dia.guardar');
         Route::post('/persona/{empleado}/validar', 'validar')->whereNumber('empleado')->middleware('permiso:asistencia.validar')->name('.dia.validar');
         Route::delete('/persona/{empleado}/dia', 'quitar')->whereNumber('empleado')->middleware('permiso:asistencia.capturar')->name('.dia.quitar');
+    });
+
+    // Importar asistencia desde CSV/XLSX (2026-12-16, A3d): subir → revisar → aplicar todo o nada. Detalle en Web\ImportacionAsistenciaController.
+    Route::prefix('asistencia/importar')->name('asistencia.importar')->middleware('permiso:asistencia.importar')
+        ->controller(ImportacionAsistenciaController::class)->group(function () {
+            Route::get('/plantilla', 'plantilla')->name('.plantilla');
+            Route::post('/', 'subir')->name('.subir');
+            Route::get('/{lote}', 'lote')->whereNumber('lote')->name('.lote');
+            Route::post('/{lote}/aplicar', 'aplicar')->whereNumber('lote')->name('.aplicar');
+            Route::post('/{lote}/descartar', 'descartar')->whereNumber('lote')->name('.descartar');
+        });
+    Route::get('/asistencia/importar', [ImportacionAsistenciaController::class, 'index'])->middleware('permiso:asistencia.importar')
+        ->name('asistencia.importar');
+
+    // Horarios por capas, para RH (2026-12-16, A3f). Detalle en Web\HorariosController.
+    Route::prefix('asistencia/horarios')->name('asistencia.horarios')->middleware('permiso:asistencia.horarios')
+        ->controller(HorariosController::class)->group(function () {
+            Route::get('/nuevo', 'create')->name('.nuevo');
+            Route::post('/', 'store')->name('.guardar');
+            Route::get('/{horario}/editar', 'edit')->whereNumber('horario')->name('.editar');
+            Route::put('/{horario}', 'update')->whereNumber('horario')->name('.actualizar');
+            Route::post('/{horario}/terminar', 'terminar')->whereNumber('horario')->name('.terminar');
+        });
+    Route::get('/asistencia/horarios', [HorariosController::class, 'index'])->middleware('permiso:asistencia.horarios')->name('asistencia.horarios');
+
+    // Permisos por horas: los registra el área, los autoriza RH (2026-12-16, A3f). Detalle en Web\PermisosHorasController.
+    Route::get('/asistencia/permisos', [PermisosHorasController::class, 'index'])->name('asistencia.permisos');   // revisa permisos adentro
+    Route::prefix('asistencia/permisos')->name('asistencia.permisos')->controller(PermisosHorasController::class)->group(function () {
+        Route::post('/', 'store')->middleware('permiso:asistencia.capturar')->name('.guardar');
+        Route::post('/{permiso}/autorizar', 'autorizar')->whereNumber('permiso')->middleware('permiso:asistencia.permisos_autorizar')->name('.autorizar');
+        Route::post('/{permiso}/rechazar', 'rechazar')->whereNumber('permiso')->middleware('permiso:asistencia.permisos_autorizar')->name('.rechazar');
+        Route::delete('/{permiso}', 'cancelar')->whereNumber('permiso')->middleware('permiso:asistencia.capturar')->name('.cancelar');
     });
 
     // Panel de administración: el controlador revisa «parametros.gestionar» o «usuarios.gestionar».

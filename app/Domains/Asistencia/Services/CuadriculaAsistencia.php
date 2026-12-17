@@ -34,9 +34,14 @@ use Illuminate\Support\Facades\DB;
  * Día en foco (2026-12-15, comentario de Ivan): la cuadrícula se centra en un día (hoy si cae en el periodo; si el periodo ya
  * pasó, el último; si no ha empezado, el primero; o el que se elija con ?dia=). La barra de arriba cuenta ese día y deja validar
  * de una vez lo que falta. En el teléfono cada tarjeta enseña la semana de ese día.
+ *
+ * Jornada (2026-12-16, A3f): un día con horas que llegó tarde o salió antes SIN permiso autorizado lleva un punto de aviso
+ * («alerta») y lo dice al pasar el cursor (JornadaAsistencia). No cambia el código.
  */
 class CuadriculaAsistencia
 {
+    public function __construct(private JornadaAsistencia $jornada) {}
+
     public const POR_PAGINA = 25;
 
     public const DIAS = ['do', 'lu', 'ma', 'mi', 'ju', 'vi', 'sá'];
@@ -124,8 +129,9 @@ class CuadriculaAsistencia
 
         $registros = AsistenciaDiaria::query()->whereIn('empleado_id', $ids)->whereBetween('fecha', [$desde, $hasta])
             ->when($areas !== null, fn ($q) => $q->whereIn('departamento_id', $areas))
-            ->get(['id', 'empleado_id', 'fecha', 'codigo_asistencia_id', 'fuente', 'minutos_retardo', 'es_automatico', 'estatus_validacion'])
+            ->get(['id', 'empleado_id', 'fecha', 'codigo_asistencia_id', 'fuente', 'hora_llegada', 'hora_salida', 'minutos_retardo', 'es_automatico', 'estatus_validacion'])
             ->groupBy('empleado_id');
+        $this->jornada->precargar($ids, $desde, $hasta);
         $adscripcion = $this->adscripcion($ids, $desde, $hasta);
 
         $filas = $pagina->getCollection()->map(function (Empleado $e) use ($registros, $codigos, $dias, $adscripcion) {
@@ -138,9 +144,12 @@ class CuadriculaAsistencia
                 if ($r && $r->estatus_validacion === 'capturado') {
                     $porValidar++;
                 }
+                $jornada = $r && $c ? $this->jornada->evaluar($e->id, $d['fecha'], $r->hora_llegada, $r->hora_salida) : null;
+                $alerta = ($jornada['estado'] ?? null) === 'incompleta';
                 $celdas[$d['fecha']] = $r && $c ? [
                     'clave' => $c->clave, 'nombre' => $c->nombre, 'color' => $c->color, 'estatus' => $r->estatus_validacion,
-                    'detalle' => $this->detalle($d, $c, $r),
+                    'detalle' => $this->detalle($d, $c, $r).($alerta ? ' · revisar: '.mb_strtolower(implode('; ', $jornada['alertas'])) : ''),
+                    'alerta' => $alerta,
                 ] : null;
             }
 
