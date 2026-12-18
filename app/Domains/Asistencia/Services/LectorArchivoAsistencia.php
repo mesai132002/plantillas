@@ -15,7 +15,7 @@ use Throwable;
  * Formato PROVISIONAL (sintético) hasta que RH dé los encabezados reales del Excel: la primera fila con datos son los encabezados.
  * Los encabezados se reconocen sin importar mayúsculas, acentos, espacios o guiones (ver COLUMNAS: nombre interno => alias).
  * Cuando lleguen los encabezados de RH, basta con agregarlos como alias aquí.
- *   Obligatorias: numero_empleado, fecha, codigo.   Opcionales: departamento_id, hora_llegada, hora_salida, minutos_retardo, observaciones,
+ *   Obligatorias: matricula, fecha, codigo.   Opcionales: departamento_id, hora_llegada, hora_salida, minutos_retardo, observaciones,
  *   clave_origen.
  * 2026-12-16 (A3f): la plantilla es un XLSX con listas desplegables; de cualquier XLSX se leen SOLO los valores de las celdas (ni
  * formatos, ni listas, ni las otras hojas). En las listas el código viene como «A · Asistió» y la persona como «SYN-0001 · nombre»:
@@ -31,7 +31,8 @@ class LectorArchivoAsistencia
 
     /** @var array<string, list<string>> */
     public const COLUMNAS = [
-        'numero_empleado' => ['numero_empleado', 'numero de empleado', 'num empleado', 'no empleado', 'numero'],
+        // 2026-12-18 (A7, D7): «matricula» (antes numero_empleado); los encabezados viejos se siguen reconociendo.
+        'matricula' => ['matricula', 'numero_empleado', 'numero de empleado', 'num empleado', 'no empleado', 'numero'],
         'fecha' => ['fecha', 'dia'],
         'codigo' => ['codigo', 'clave', 'codigo de asistencia'],
         'departamento_id' => ['departamento_id', 'area_id', 'id area', 'id departamento'],
@@ -42,7 +43,7 @@ class LectorArchivoAsistencia
         'clave_origen' => ['clave_origen', 'clave de origen'],
     ];
 
-    public const OBLIGATORIAS = ['numero_empleado', 'fecha', 'codigo'];
+    public const OBLIGATORIAS = ['matricula', 'fecha', 'codigo'];
 
     /**
      * @return array{filas: list<array<string,string>>, columnas: list<string>, ignoradas: list<string>}
@@ -120,7 +121,7 @@ class LectorArchivoAsistencia
         return null;
     }
 
-    /** «numero_empleado, fecha y codigo» */
+    /** «matricula, fecha y codigo» */
     private function lista(array $nombres): string
     {
         $ultimo = array_pop($nombres);
@@ -149,7 +150,7 @@ class LectorArchivoAsistencia
             // Fecha de Excel guardada como número (celda con formato «General»): días desde el 30/12/1899.
             return (new \DateTimeImmutable('1899-12-30'))->modify('+'.(int) $valor.' days')->format('Y-m-d');
         }
-        if (in_array($columna, ['codigo', 'numero_empleado'], true) && str_contains($valor, ' · ')) {
+        if (in_array($columna, ['codigo', 'matricula'], true) && str_contains($valor, ' · ')) {
             $valor = trim(explode(' · ', $valor, 2)[0]);   // de la lista desplegable de la plantilla: «A · Asistió», «SYN-0001 · nombre»
         }
         if (in_array($columna, ['hora_llegada', 'hora_salida'], true) && preg_match('/^(\d):([0-5]\d)(:[0-5]\d)?$/', $valor)) {
@@ -218,6 +219,9 @@ class LectorArchivoAsistencia
     /** @return iterable<int, list<mixed>> */
     private function renglonesXlsx(string $ruta): iterable
     {
+        if (! class_exists(\ZipArchive::class)) {   // 2026-12-18: un XLSX es un ZIP; sin la extensión zip de PHP, aviso en vez de error 500
+            throw new DomainException('Ahora no se pueden leer archivos XLSX: a PHP le falta la extensión zip. Guarda el archivo como CSV y súbelo, o pide que se active.');
+        }
         $lector = new LectorXlsx(new OpcionesXlsx(SHOULD_PRESERVE_EMPTY_ROWS: true));
         try {
             $lector->open($ruta);

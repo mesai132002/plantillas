@@ -18,7 +18,7 @@
 
 @php
     $pestanas = ['por_autorizar' => 'Por autorizar', 'autorizados' => 'Autorizados', 'rechazados' => 'Rechazados'];
-    $desdeDia = filled($previo['numero_empleado']);
+    $desdeDia = filled($previo['matricula']);
     $tipoElegido = old('tipo', $desdeDia ? 'PERMISO_HORAS' : 'PERMISO');
     $explica = [
         'PERMISO' => 'No viene todo el día por un asunto personal, con aviso',
@@ -60,7 +60,7 @@
                     @error('tipo')<small class="ui-campo-error">{{ $message }}</small>@enderror
                 </fieldset>
                 <div class="ui-form-linea ui-sin-margen">
-                    <x-ui.campo etiqueta="Número de empleado" nombre="numero_empleado" :valor="$previo['numero_empleado']" requerido maxlength="30" placeholder="SYN-0001" />
+                    <x-ui.campo etiqueta="Matrícula" nombre="matricula" :valor="$previo['matricula']" requerido maxlength="30" placeholder="SYN-0001" />
                     <x-ui.campo etiqueta="Desde" nombre="fecha_inicio" tipo="date" :valor="$previo['fecha']" requerido />
                     <div data-solo-si="PERMISO VACACIONES DIA_ECONOMICO INCAPACIDAD COMISION">
                         <x-ui.campo etiqueta="Hasta" nombre="fecha_fin" tipo="date" :valor="$previo['fecha']" ayuda="El mismo día si es uno solo" />
@@ -112,7 +112,7 @@
                                 <td data-et="Persona" class="ui-t1">
                                     <a class="ui-enlace" href="{{ route('asistencia.persona', ['empleado' => $p->empleado_id, 'mes' => substr($fecha, 0, 7), 'dia' => $fecha]) }}#dia">
                                         <b>{{ $p->empleado?->nombre_completo }}</b></a>
-                                    <small class="ui-mono">{{ $p->empleado?->numero_empleado }}</small>
+                                    <small class="ui-mono">{{ $p->empleado?->matricula }}</small>
                                 </td>
                                 <td data-et="Qué">
                                     @if(isset($letras[$clave]))<x-ui.codigo :clave="$letras[$clave]" color="vino" :estatus="null" decorativo />@endif

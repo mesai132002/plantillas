@@ -65,7 +65,7 @@ class PermisosPeriodosWebTest extends TestCase
         [$a] = $this->muestra();
         $rh = $this->usuarioCon(self::RH);
         $jefe = $this->usuarioCon(self::JEFE, [$a]);
-        $syn900 = Empleado::where('numero_empleado', 'SYN-900')->firstOrFail();
+        $syn900 = Empleado::where('matricula', 'SYN-900')->firstOrFail();
         DiaFestivo::create(['fecha' => '2026-12-22', 'nombre' => 'FESTIVO SINTETICO', 'fundamento' => 'SINTÉTICO']);
         // El 17 ya está validado con «A»; el 18 tiene «A» por validar.
         $registro = app(RegistroAsistencia::class);
@@ -73,7 +73,7 @@ class PermisosPeriodosWebTest extends TestCase
         $registro->guardar($syn900, '2026-12-18', ['codigo' => 'A', 'fuente' => 'area', 'departamento_id' => $a->id], $jefe);
 
         // Del jueves 17 al miércoles 23: laborables 17, 18, 21 y 23 (19-20 descanso, 22 festivo). El 17 no se toca (validado).
-        $this->actingAs($jefe)->post('/asistencia/permisos', ['tipo' => 'VACACIONES', 'numero_empleado' => 'SYN-900', 'fecha_inicio' => '2026-12-17',
+        $this->actingAs($jefe)->post('/asistencia/permisos', ['tipo' => 'VACACIONES', 'matricula' => 'SYN-900', 'fecha_inicio' => '2026-12-17',
             'fecha_fin' => '2026-12-23', 'folio' => 'SYN-VAC-1', 'motivo' => 'Vacaciones sintéticas'])
             ->assertRedirect('/asistencia/permisos')->assertSessionHas('estado', fn ($m) => str_contains($m, 'Queda por autorizar')
                 && str_contains($m, '3 días quedaron con su letra') && str_contains($m, 'No se tocó 1 día') && str_contains($m, 'ya estaba validado'));
@@ -108,11 +108,11 @@ class PermisosPeriodosWebTest extends TestCase
         [$a] = $this->muestra();
         $rh = $this->usuarioCon(self::RH);
         $jefe = $this->usuarioCon(self::JEFE, [$a]);
-        $syn900 = Empleado::where('numero_empleado', 'SYN-900')->firstOrFail();
+        $syn900 = Empleado::where('matricula', 'SYN-900')->firstOrFail();
         app(RegistroAsistencia::class)->guardar($syn900, '2026-12-23', ['codigo' => 'R', 'fuente' => 'area', 'departamento_id' => $a->id,
             'hora_llegada' => '09:25', 'minutos_retardo' => 25], $jefe);
 
-        $this->actingAs($jefe)->post('/asistencia/permisos', ['tipo' => 'PERMISO', 'numero_empleado' => 'SYN-900', 'fecha_inicio' => '2026-12-23',
+        $this->actingAs($jefe)->post('/asistencia/permisos', ['tipo' => 'PERMISO', 'matricula' => 'SYN-900', 'fecha_inicio' => '2026-12-23',
             'fecha_fin' => '2026-12-23', 'motivo' => 'Asunto personal sintético'])->assertSessionHas('estado');
         $permiso = Incidencia::firstOrFail();
         $this->assertSame(['2026-12-23' => 'PED'], $this->codigos($syn900));
@@ -129,7 +129,7 @@ class PermisosPeriodosWebTest extends TestCase
         $this->assertSame(['R', '09:25', 25], [$dia->codigo->clave, substr((string) $dia->hora_llegada, 0, 5), (int) $dia->minutos_retardo]);
 
         // Un permiso en un día sin registro, cancelado por quien lo registró: el día vuelve a quedar vacío.
-        $this->actingAs($jefe)->post('/asistencia/permisos', ['tipo' => 'PERMISO', 'numero_empleado' => 'SYN-900', 'fecha_inicio' => '2026-12-24',
+        $this->actingAs($jefe)->post('/asistencia/permisos', ['tipo' => 'PERMISO', 'matricula' => 'SYN-900', 'fecha_inicio' => '2026-12-24',
             'fecha_fin' => '2026-12-24', 'motivo' => 'Otro asunto sintético'])->assertSessionHas('estado');
         $otro = Incidencia::where('fecha_inicio', '2026-12-24')->firstOrFail();
         $this->assertSame('PED', $this->codigos($syn900)['2026-12-24']);
@@ -138,15 +138,15 @@ class PermisosPeriodosWebTest extends TestCase
         $this->assertSoftDeleted($otro);
 
         // No se enciman; el jefe no registra en otra área; lo que registra RH queda autorizado de una vez.
-        $this->actingAs($jefe)->post('/asistencia/permisos', ['tipo' => 'PERMISO', 'numero_empleado' => 'SYN-900', 'fecha_inicio' => '2026-12-28',
+        $this->actingAs($jefe)->post('/asistencia/permisos', ['tipo' => 'PERMISO', 'matricula' => 'SYN-900', 'fecha_inicio' => '2026-12-28',
             'fecha_fin' => '2026-12-29', 'motivo' => 'Dos días sintéticos'])->assertSessionHas('estado');
-        $this->actingAs($jefe)->post('/asistencia/permisos', ['tipo' => 'VACACIONES', 'numero_empleado' => 'SYN-900', 'fecha_inicio' => '2026-12-29',
+        $this->actingAs($jefe)->post('/asistencia/permisos', ['tipo' => 'VACACIONES', 'matricula' => 'SYN-900', 'fecha_inicio' => '2026-12-29',
             'fecha_fin' => '2026-12-30', 'motivo' => 'Se encima'])->assertSessionHas('aviso', fn ($m) => str_contains($m, 'Se encima'));
-        $this->actingAs($jefe)->post('/asistencia/permisos', ['tipo' => 'PERMISO', 'numero_empleado' => 'SYN-901', 'fecha_inicio' => '2026-12-28',
+        $this->actingAs($jefe)->post('/asistencia/permisos', ['tipo' => 'PERMISO', 'matricula' => 'SYN-901', 'fecha_inicio' => '2026-12-28',
             'fecha_fin' => '2026-12-28', 'motivo' => 'Otra área'])->assertSessionHas('aviso');
-        $this->actingAs($rh)->post('/asistencia/permisos', ['tipo' => 'DIA_ECONOMICO', 'numero_empleado' => 'SYN-901', 'fecha_inicio' => '2027-01-04',
+        $this->actingAs($rh)->post('/asistencia/permisos', ['tipo' => 'DIA_ECONOMICO', 'matricula' => 'SYN-901', 'fecha_inicio' => '2027-01-04',
             'fecha_fin' => '2027-01-04', 'motivo' => 'Día económico apartado'])->assertSessionHas('estado', fn ($m) => str_contains($m, 'Quedó autorizado'));
-        $this->assertSame('DE', $this->codigos(Empleado::where('numero_empleado', 'SYN-901')->firstOrFail())['2027-01-04'], 'Se aparta un día futuro.');
+        $this->assertSame('DE', $this->codigos(Empleado::where('matricula', 'SYN-901')->firstOrFail())['2027-01-04'], 'Se aparta un día futuro.');
 
         // Nada descuenta solo: ningún Permiso cuenta como falta.
         $this->assertSame([false, false], CodigoAsistencia::whereIn('clave', CodigoAsistencia::PERMISOS)->orderBy('numero')->pluck('descuenta_en_nomina')->all());
@@ -157,10 +157,10 @@ class PermisosPeriodosWebTest extends TestCase
         [$a] = $this->muestra();
         $jefe = $this->usuarioCon(self::JEFE, [$a]);
         $capturista = $this->usuarioCon(Rol::where('clave', 'capturista_area')->firstOrFail()->permisos()->pluck('clave')->all(), [$a]);
-        $syn900 = Empleado::where('numero_empleado', 'SYN-900')->firstOrFail();
+        $syn900 = Empleado::where('matricula', 'SYN-900')->firstOrFail();
 
         $this->actingAs($capturista)->put("/asistencia/persona/{$syn900->id}/dia", ['fecha' => '2026-12-28', 'codigo' => 'A'])->assertSessionHas('estado');
-        $this->actingAs($capturista)->post('/asistencia/permisos', ['numero_empleado' => 'SYN-900', 'fecha' => '2026-12-29', 'hora_inicio' => '09:00',
+        $this->actingAs($capturista)->post('/asistencia/permisos', ['matricula' => 'SYN-900', 'fecha' => '2026-12-29', 'hora_inicio' => '09:00',
             'hora_fin' => '10:00', 'motivo' => 'Permiso por horas sintético'])->assertSessionHas('estado');
         $this->assertSame('PEH', $this->codigos($syn900)['2026-12-29'], 'El permiso por horas pone «PEH».');
 

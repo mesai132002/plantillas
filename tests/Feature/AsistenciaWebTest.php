@@ -134,7 +134,7 @@ class AsistenciaWebTest extends TestCase
     {
         [$a] = $this->muestra();
         $jefe = $this->usuarioCon(self::JEFE, [$a]);
-        $id = Empleado::where('numero_empleado', 'SYN-700')->value('id');
+        $id = Empleado::where('matricula', 'SYN-700')->value('id');
         $url = "/asistencia/persona/{$id}";
 
         $this->actingAs($jefe)->get("{$url}?dia=2026-12-18")->assertOk()
@@ -167,8 +167,8 @@ class AsistenciaWebTest extends TestCase
     {
         [$a] = $this->muestra();
         $jefe = $this->usuarioCon(self::JEFE, [$a]);
-        $de700 = Empleado::where('numero_empleado', 'SYN-700')->value('id');
-        $de701 = Empleado::where('numero_empleado', 'SYN-701')->value('id');
+        $de700 = Empleado::where('matricula', 'SYN-700')->value('id');
+        $de701 = Empleado::where('matricula', 'SYN-701')->value('id');
 
         // Día que registró RH: se ve, pero el panel lo explica y guardar no cambia nada.
         $this->actingAs($jefe)->get("/asistencia/persona/{$de700}?dia=2026-12-17")->assertOk()->assertSee('Este día lo registró RH');
@@ -190,7 +190,7 @@ class AsistenciaWebTest extends TestCase
     {
         [$a, $b] = $this->muestra();
         $rh = $this->usuarioCon([...self::RH, 'asistencia.cerrar', 'asistencia.reabrir']);
-        $de700 = Empleado::where('numero_empleado', 'SYN-700')->value('id');
+        $de700 = Empleado::where('matricula', 'SYN-700')->value('id');
         $dia = ['fecha' => '2026-12-16'];
 
         // 16 dic: el área A tiene todo validado (se puede cerrar); la B tiene 1 por validar (no).
@@ -258,7 +258,7 @@ class AsistenciaWebTest extends TestCase
 
     private function registro(string $numero, string $fecha): AsistenciaDiaria
     {
-        return AsistenciaDiaria::with('codigo')->where('empleado_id', Empleado::where('numero_empleado', $numero)->value('id'))
+        return AsistenciaDiaria::with('codigo')->where('empleado_id', Empleado::where('matricula', $numero)->value('id'))
             ->where('fecha', $fecha)->firstOrFail();
     }
 
@@ -273,7 +273,7 @@ class AsistenciaWebTest extends TestCase
         $rh = $this->usuarioCon(self::RH);
         $registro = app(RegistroAsistencia::class);
         $poner = fn (string $numero, string $fecha, string $codigo, int $area, int $minutos = 0) => $registro->guardar(
-            Empleado::where('numero_empleado', $numero)->firstOrFail(), $fecha,
+            Empleado::where('matricula', $numero)->firstOrFail(), $fecha,
             ['codigo' => $codigo, 'fuente' => 'rh', 'departamento_id' => $area, 'minutos_retardo' => $minutos], $rh)['registro'];
 
         $registro->validar($poner('SYN-700', '2026-12-16', 'R', $a->id, 18), $rh);

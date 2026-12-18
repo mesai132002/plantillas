@@ -18,18 +18,23 @@ use Laravel\Sanctum\HasApiTokens;
  * - departamentos(): áreas autorizadas (jefes de área). Con «asistencia.todas_las_areas» (RH, superadmin) ve todas.
  * - clavesPermiso(): todas sus claves en UNA consulta (2026-12-09, A2): el menú y el encabezado (layouts/app) la usan una vez por página.
  * - Las cuentas se crean y cambian en /administracion/cuentas (App\Domains\Seguridad\Services\Cuentas) o con «artisan usuarios:crear».
+ * - 2026-12-18 (A7, P13): una cuenta puede entrar con su correo o con su MATRÍCULA (las que crea la carga de la plantilla de RH no
+ *   traen correo). «password» vacío = todavía no puede entrar (RH le genera una contraseña temporal única, que se cambia al primer
+ *   ingreso: debe_cambiar_contrasena). Pantallas y entrada con matrícula: A7b.
  */
 class User extends Authenticatable
 {
     use HasApiTokens, Notifiable;
 
     protected $table = 'usuarios';
-    protected $fillable = ['nombre', 'email', 'password', 'activo', 'empleado_id'];
+    protected $fillable = ['nombre', 'email', 'matricula', 'password', 'activo', 'empleado_id', 'debe_cambiar_contrasena',
+        'contrasena_temporal_en', 'contrasena_temporal_por'];
     protected $hidden = ['password', 'remember_token'];
 
     protected function casts(): array
     {
-        return ['password' => 'hashed', 'activo' => 'boolean', 'ultimo_acceso_en' => 'datetime'];
+        return ['password' => 'hashed', 'activo' => 'boolean', 'ultimo_acceso_en' => 'datetime', 'debe_cambiar_contrasena' => 'boolean',
+            'contrasena_temporal_en' => 'datetime'];
     }
 
     public function roles(): BelongsToMany

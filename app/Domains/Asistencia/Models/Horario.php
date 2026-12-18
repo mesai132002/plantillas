@@ -5,7 +5,7 @@ namespace App\Domains\Asistencia\Models;
 use App\Domains\Organizacion\Models\Departamento;
 use App\Domains\Organizacion\Models\Puesto;
 use App\Domains\Personal\Models\Empleado;
-use App\Domains\Personal\Models\TipoTrabajador;
+use App\Domains\Personal\Models\TipoNomina;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -13,6 +13,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * Horario con tolerancia y límite de retardo (antes escrito en config/nomina.php).
  * 2026-12-16 (A3f, Ivan): por CAPAS. A quién aplica lo dicen departamento_id, tipo_trabajador_id, puesto_id y empleado_id; el que
  * decide para una persona en una fecha es App\Domains\Asistencia\Services\ResolutorHorario (de lo más particular a lo general).
+ * 2026-12-18 (A7, D5): la capa «tipo» es el TIPO DE NÓMINA (tipo_nomina_id: Confianza, Mecanizada, Lista de raya, Policía), como
+ * en el Excel de RH; antes era el tipo de trabajador.
  */
 class Horario extends Model
 {
@@ -20,9 +22,9 @@ class Horario extends Model
     public const CAPAS = [
         'persona' => 'Una persona',
         'puesto' => 'Un puesto',
-        'area_tipo' => 'Un área y un tipo de trabajador',
+        'area_tipo' => 'Un área y un tipo de nómina',
         'area' => 'Un área',
-        'tipo' => 'Un tipo de trabajador',
+        'tipo' => 'Un tipo de nómina',
         'general' => 'Todo el Ayuntamiento',
     ];
 
@@ -38,9 +40,9 @@ class Horario extends Model
         return $this->belongsTo(Departamento::class);
     }
 
-    public function tipoTrabajador(): BelongsTo
+    public function tipoNomina(): BelongsTo
     {
-        return $this->belongsTo(TipoTrabajador::class);
+        return $this->belongsTo(TipoNomina::class);
     }
 
     public function puesto(): BelongsTo
@@ -59,9 +61,9 @@ class Horario extends Model
         return match (true) {
             $this->empleado_id !== null => 'persona',
             $this->puesto_id !== null => 'puesto',
-            $this->departamento_id !== null && $this->tipo_trabajador_id !== null => 'area_tipo',
+            $this->departamento_id !== null && $this->tipo_nomina_id !== null => 'area_tipo',
             $this->departamento_id !== null => 'area',
-            $this->tipo_trabajador_id !== null => 'tipo',
+            $this->tipo_nomina_id !== null => 'tipo',
             default => 'general',
         };
     }
@@ -70,11 +72,11 @@ class Horario extends Model
     public function aQuien(): string
     {
         return match ($this->capa()) {
-            'persona' => trim(($this->empleado?->numero_empleado ?? '').' '.($this->empleado?->nombre_completo ?? '')),
+            'persona' => trim(($this->empleado?->matricula ?? '').' '.($this->empleado?->nombre_completo ?? '')),
             'puesto' => 'Puesto '.($this->puesto?->nombre ?? '—'),
-            'area_tipo' => ($this->departamento?->nombre ?? '—').' · '.($this->tipoTrabajador?->nombre ?? '—'),
+            'area_tipo' => ($this->departamento?->nombre ?? '—').' · '.($this->tipoNomina?->nombre ?? '—'),
             'area' => $this->departamento?->nombre ?? '—',
-            'tipo' => $this->tipoTrabajador?->nombre ?? '—',
+            'tipo' => $this->tipoNomina?->nombre ?? '—',
             default => 'Todo el Ayuntamiento',
         };
     }
@@ -108,7 +110,7 @@ class Horario extends Model
      */
     public static function vigente(?int $departamentoId, string $fecha): ?self
     {
-        $q = fn ($dep) => static::query()->whereNull('empleado_id')->whereNull('puesto_id')->whereNull('tipo_trabajador_id')
+        $q = fn ($dep) => static::query()->whereNull('empleado_id')->whereNull('puesto_id')->whereNull('tipo_nomina_id')
             ->where(fn ($w) => $dep === null ? $w->whereNull('departamento_id') : $w->where('departamento_id', $dep))
             ->where('vigente_desde', '<=', $fecha)
             ->where(fn ($w) => $w->whereNull('vigente_hasta')->orWhere('vigente_hasta', '>=', $fecha))

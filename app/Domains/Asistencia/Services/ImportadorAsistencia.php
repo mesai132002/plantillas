@@ -25,8 +25,9 @@ use Illuminate\Support\Facades\DB;
  * La misma fila no entra dos veces (clave_origen) y el mismo archivo tampoco (hash_archivo), salvo que su lote anterior se haya
  * rechazado o descartado (entonces se puede volver a subir, ya corregido).
  *
- * Fila (JSON o un renglón ya leído por LectorArchivoAsistencia), SIN nombres: numero_empleado, fecha (AAAA-MM-DD), codigo (1-13 o
- * A, F, B…), departamento_id (opcional: si falta, el área de su nombramiento), hora_llegada y hora_salida (HH:MM o HH:MM:SS), minutos_retardo,
+ * Fila (JSON o un renglón ya leído por LectorArchivoAsistencia), SIN nombres: matricula (antes numero_empleado: se sigue
+ * aceptando), fecha (AAAA-MM-DD), codigo (1-13 o
+ * A, F, B…), departamento_id (opcional: si falta, el área de su adscripción), hora_llegada y hora_salida (HH:MM o HH:MM:SS), minutos_retardo,
  * observaciones, clave_origen (opcional; si falta se calcula). «_fila» (opcional) = su renglón en el archivo, para mostrarlo.
  * Quien importa como «area» solo puede traer filas de sus áreas (usuario_departamento, con permiso de capturar).
  */
@@ -111,8 +112,8 @@ class ImportadorAsistencia
             return ['conteo' => $conteo, 'por_fila' => [], 'pide_motivo' => false];
         }
         $fuente = $this->fuenteRegistro($lote->fuente, null);
-        $empleados = Empleado::whereIn('numero_empleado', $filas->map(fn ($f) => trim((string) ($f->datos['numero_empleado'] ?? '')))->unique())
-            ->pluck('id', 'numero_empleado');
+        $empleados = Empleado::whereIn('matricula', $filas->map(fn ($f) => self::matriculaDe($f->datos))->unique())
+            ->pluck('id', 'matricula');
         $codigos = CodigoAsistencia::where('activo', true)->get();
         $fechas = $filas->map(fn ($f) => $f->datos['fecha'] ?? null)->filter();
         $actuales = AsistenciaDiaria::with('codigo')->whereIn('empleado_id', $empleados->values())
@@ -122,7 +123,7 @@ class ImportadorAsistencia
         $preparadas = [];
         foreach ($filas as $fila) {
             $d = $fila->datos;
-            $empleadoId = $empleados[trim((string) ($d['numero_empleado'] ?? ''))] ?? null;
+            $empleadoId = $empleados[self::matriculaDe($d)] ?? null;
             $codigo = $this->buscarCodigo($codigos, $d['codigo'] ?? null);
             if (! $empleadoId || ! $codigo) {
                 continue;   // no pasa: una fila «valida» siempre los tiene
@@ -263,16 +264,22 @@ class ImportadorAsistencia
         return $previo;
     }
 
+    /** La matrícula de una fila (las de lotes viejos la traen como «numero_empleado»; 2026-12-18, A7). */
+    private static function matriculaDe(array $fila): string
+    {
+        return trim((string) ($fila['matricula'] ?? $fila['numero_empleado'] ?? ''));
+    }
+
     /** @return array{0:?array, 1:list<string>} [datos listos para guardar, errores] */
     private function revisarFila(array $f, string $fuente, User $usuario): array
     {
         $errores = [];
-        $numero = trim((string) ($f['numero_empleado'] ?? ''));
-        $empleado = $numero !== '' ? $this->recordar("e|{$numero}", fn () => Empleado::where('numero_empleado', $numero)->first()) : null;
+        $numero = self::matriculaDe($f);
+        $empleado = $numero !== '' ? $this->recordar("e|{$numero}", fn () => Empleado::where('matricula', $numero)->first()) : null;
         if ($numero === '') {
-            $errores[] = 'Falta el número de empleado.';
+            $errores[] = 'Falta la matrícula.';
         } elseif (! $empleado) {
-            $errores[] = "No existe el número de empleado {$numero}.";
+            $errores[] = "No existe la matrícula {$numero}.";
         }
 
         $fecha = trim((string) ($f['fecha'] ?? ''));
@@ -311,7 +318,7 @@ class ImportadorAsistencia
 
         $dep = $f['departamento_id'] ?? null;
         $departamentoId = $dep !== null && $dep !== '' ? (ctype_digit((string) $dep) ? (int) $dep : -1) : null;
-        if ($departamentoId !== null && ! $this->recordar("d|{$departamentoId}", fn () => Departamento::whereKey($departamentoId)->exists())) {
+        if ($departamentoId !== null && ! $this->recordar("d|{$departamentoId}", fn () => Departamento::areas()->whereKey($departamentoId)->exists())) {
             $errores[] = "No existe el área {$dep}.";
         }
         if ($departamentoId === null && $empleado && $fecha) {

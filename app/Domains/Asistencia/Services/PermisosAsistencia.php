@@ -8,6 +8,7 @@ use App\Domains\Asistencia\Models\DiaFestivo;
 use App\Domains\Personal\Models\Empleado;
 use App\Domains\Personal\Models\Incidencia;
 use App\Domains\Personal\Models\TipoIncidencia;
+use App\Domains\Personal\Services\Adscripciones;
 use App\Domains\Seguridad\Services\Bitacora;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -188,7 +189,7 @@ class PermisosAsistencia
 
     /**
      * Permisos y periodos que esta cuenta puede ver: RH todos; el jefe o el capturista, los de las personas adscritas a sus áreas
-     * cuando empieza el permiso, y los que registró. (A7: la adscripción pasa al servicio de adscripciones.)
+     * cuando empieza el permiso, y los que registró (2026-12-18, A7: por su adscripción, antes el nombramiento).
      */
     public function visibles(User $u): Builder
     {
@@ -199,11 +200,8 @@ class PermisosAsistencia
         $areas = $u->departamentos()->pluck('departamentos.id')->all();
 
         return $q->where(fn ($w) => $w->where('registrado_por', $u->id)
-            ->orWhereExists(fn ($x) => $x->selectRaw('1')->from('nombramientos as n')->join('plazas as p', 'p.id', '=', 'n.plaza_id')
-                ->whereColumn('n.empleado_id', 'incidencias.empleado_id')->whereNull('n.deleted_at')
-                ->whereColumn('n.fecha_inicio', '<=', 'incidencias.fecha_inicio')
-                ->where(fn ($f) => $f->whereNull('n.fecha_fin')->orWhereColumn('n.fecha_fin', '>=', 'incidencias.fecha_inicio'))
-                ->whereIn('p.departamento_id', $areas)));
+            ->orWhereExists(Adscripciones::existeEn('incidencias.empleado_id', $areas, ['columna' => 'incidencias.fecha_inicio'],
+                ['columna' => 'incidencias.fecha_inicio'])));
     }
 
     /** Los días laborables de la persona entre dos fechas: sin descansos de su horario (sin horario: sábado y domingo) ni festivos. */

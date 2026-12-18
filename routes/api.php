@@ -20,6 +20,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/departamentos', [PersonalController::class, 'crearDepartamento'])->middleware('permiso:personal.editar');
     Route::get('/empleados', [PersonalController::class, 'empleados'])->middleware('permiso:personal.ver');
     Route::post('/empleados', [PersonalController::class, 'crearEmpleado'])->middleware('permiso:personal.editar');
+    Route::post('/empleados/{empleado}/adscripciones', [PersonalController::class, 'crearAdscripcion'])->middleware('permiso:personal.editar');
     Route::post('/empleados/{empleado}/nombramientos', [PersonalController::class, 'crearNombramiento'])->middleware('permiso:personal.editar');
 
     Route::get('/asistencia', [AsistenciaController::class, 'index'])->middleware('permiso:asistencia.ver');

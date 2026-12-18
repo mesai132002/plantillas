@@ -13,15 +13,18 @@ use App\Domains\Asistencia\Services\RegistroAsistencia;
 use App\Domains\Nomina\Models\ConceptoNomina;
 use App\Domains\Nomina\Models\PeriodoNomina;
 use App\Domains\Organizacion\Models\Departamento;
-use App\Domains\Organizacion\Models\Dependencia;
+use App\Domains\Organizacion\Models\Direccion;
 use App\Domains\Organizacion\Models\NivelSalarial;
 use App\Domains\Organizacion\Models\Plaza;
 use App\Domains\Organizacion\Models\Puesto;
+use App\Domains\Personal\Models\Adscripcion;
+use App\Domains\Personal\Models\DatoPersonal;
 use App\Domains\Personal\Models\Empleado;
 use App\Domains\Personal\Models\Incidencia;
 use App\Domains\Personal\Models\Nombramiento;
 use App\Domains\Personal\Models\RegimenSeguridadSocial;
 use App\Domains\Personal\Models\TipoIncidencia;
+use App\Domains\Personal\Models\TipoNomina;
 use App\Domains\Personal\Models\TipoTrabajador;
 use App\Domains\Seguridad\Models\Rol;
 use App\Models\User;
@@ -33,7 +36,7 @@ use Illuminate\Support\Facades\DB;
  * personas reales). SOLO en tu base personal: se niega si APP_ENV no es «local», si la conexión es «pgsql_oficial» o si la base se
  * llama «plantillas» (la oficial).
  *
- * Crea: 1 dependencia y 3 áreas DEMO, 30 plazas y 30 «PERSONA SINTETICA 01…30» (SYN-0001…, CURP con la forma de las genéricas XAXX…),
+ * Crea: 1 dirección y 3 áreas DEMO, 30 plazas y 30 «PERSONA SINTETICA 01…30» (SYN-0001…, CURP con la forma de las genéricas XAXX…),
  * horario general 09:00-16:00 (sáb y dom descanso), el festivo del 25 de diciembre, vacaciones autorizadas de SYN-0005, la quincena
  * 2026-24 (16-31 dic) con checadas y la asistencia que propone el clasificador (la primera semana ya validada por RH), dos conceptos
  * de nómina y cuentas de prueba: admin.demo, rh.demo, jefe.demo (área DEMO-A), nomina.demo y autoriza.demo @example.test,
@@ -43,6 +46,10 @@ use Illuminate\Support\Facades\DB;
  * salidas antes solo salen en una base recién hecha (migrate:fresh --seed); capas y permisos se agregan también al volver a correrlo.
  * 2026-12-17 (A6): cuenta capturista.demo (rol «Capturista de área», ÁREA DEMO A), un Permiso de día completo de SYN-0008 el 29
  * (por autorizar) y vacaciones apartadas de SYN-0010 del 4 al 8 de enero de 2027 (autorizadas). Solo en una base recién hecha.
+ * 2026-12-18 (A7): con la forma del Excel de RH. DIRECCIÓN DEMO › SUBDIRECCIÓN DEMO › ÁREA DEMO A/B/C; cada persona con matrícula,
+ * nombre completo y su ADSCRIPCIÓN (área, puesto con categoría, tipo de nómina: Confianza, Mecanizada o Lista de raya); datos
+ * personales (CURP sintética, nacimiento, sexo) solo de SYN-0001…0020, para que se vea que son opcionales. El nombramiento (plaza y
+ * sueldo) sigue, para la nómina de muestra.
  */
 class DatosSinteticosSeeder extends Seeder
 {
@@ -69,39 +76,50 @@ class DatosSinteticosSeeder extends Seeder
         $capturista = Rol::where('clave', 'capturista_area')->exists()   // 2026-12-17 (A6): si ya corrió el CatalogosSeeder nuevo
             ? $usuario('capturista.demo@example.test', 'CAPTURISTA DEMO', 'capturista_area') : null;
 
-        $dependencia = Dependencia::firstOrCreate(['clave' => 'DEMO'], ['nombre' => 'DEPENDENCIA DEMO (SINTETICA)']);
+        $direccion = Direccion::firstOrCreate(['clave' => 'DEMO'], ['nombre' => 'DIRECCIÓN DEMO (SINTETICA)']);
+        $subdireccion = Departamento::updateOrCreate(['direccion_id' => $direccion->id, 'clave' => 'DEMO-S1'],
+            ['nombre' => 'SUBDIRECCIÓN DEMO', 'nivel' => Departamento::SUBDIRECCION]);
         $areas = [];
         foreach (['A', 'B', 'C'] as $l) {
-            $areas[] = Departamento::firstOrCreate(['dependencia_id' => $dependencia->id, 'clave' => "DEMO-{$l}"],
-                ['nombre' => "ÁREA DEMO {$l}", 'responsable' => 'JEFATURA DEMO']);
+            $areas[] = Departamento::updateOrCreate(['direccion_id' => $direccion->id, 'clave' => "DEMO-{$l}"],
+                ['nombre' => "ÁREA DEMO {$l}", 'responsable' => 'JEFATURA DEMO', 'nivel' => Departamento::AREA, 'parent_id' => $subdireccion->id]);
         }
         $jefe->departamentos()->syncWithoutDetaching([$areas[0]->id => ['puede_capturar' => true]]);
         $capturista?->departamentos()->syncWithoutDetaching([$areas[0]->id => ['puede_capturar' => true]]);
-        $puesto = Puesto::firstOrCreate(['clave' => 'DEMO-AUX'], ['nombre' => 'AUXILIAR DEMO']);
+        $puesto = Puesto::updateOrCreate(['clave' => 'DEMO-AUX'], ['nombre' => 'AUXILIAR DEMO', 'categoria' => 'AUXILIAR DEMO']);
         $nivel = NivelSalarial::firstOrCreate(['clave' => 'DEMO-N1', 'vigente_desde' => '2026-01-01'],
             ['descripcion' => 'NIVEL DEMO', 'sueldo_mensual' => '15000.00', 'fundamento' => 'SINTÉTICO']);
         Horario::firstOrCreate(['departamento_id' => null, 'vigente_desde' => '2026-01-01'],
             ['nombre' => 'GENERAL DEMO', 'entrada' => '09:00', 'salida' => '16:00', 'descanso' => 'S,D', 'tolerancia_min' => 10,
                 'limite_falta_min' => 30, 'fundamento' => 'SINTÉTICO: validar con RH']);
-        Horario::firstOrCreate(['departamento_id' => $areas[2]->id, 'tipo_trabajador_id' => null, 'vigente_desde' => '2026-01-01'],
+        Horario::firstOrCreate(['departamento_id' => $areas[2]->id, 'tipo_nomina_id' => null, 'vigente_desde' => '2026-01-01'],
             ['nombre' => 'ÁREA C MATUTINO (DEMO)', 'entrada' => '08:00', 'salida' => '15:00', 'descanso' => 'S,D', 'tolerancia_min' => 10,
                 'limite_falta_min' => 30, 'tolerancia_salida_min' => 5, 'fundamento' => 'SINTÉTICO: validar con RH']);
         DiaFestivo::firstOrCreate(['fecha' => '2026-12-25', 'departamento_id' => null], ['nombre' => 'NAVIDAD (DEMO)', 'fundamento' => 'SINTÉTICO']);
 
         $tipos = TipoTrabajador::pluck('id', 'clave');
+        $nominas = TipoNomina::pluck('id', 'clave');
         $regimen = RegimenSeguridadSocial::where('clave', 'IPE')->value('id');
         $empleados = [];
         for ($i = 1; $i <= 30; $i++) {
             $area = $areas[intdiv($i - 1, 10)];
-            $e = Empleado::firstOrCreate(['numero_empleado' => sprintf('SYN-%04d', $i)], [
-                'curp' => 'XAXX900101'.($i % 2 ? 'H' : 'M').'VZXXX'.chr(65 + intdiv($i, 10)).($i % 10),
-                'nombre' => 'PERSONA', 'apellido_paterno' => 'SINTETICA', 'apellido_materno' => sprintf('%02d', $i),
-                'fecha_nacimiento' => '1990-01-01', 'sexo' => $i % 2 ? 'H' : 'M', 'estatus' => 'activo',
+            $e = Empleado::firstOrCreate(['matricula' => sprintf('SYN-%04d', $i)], [
+                'nombre_completo' => sprintf('PERSONA SINTETICA %02d', $i),
+                'nombre' => 'PERSONA', 'apellido_paterno' => 'SINTETICA', 'apellido_materno' => sprintf('%02d', $i), 'estatus' => 'activo',
+            ]);
+            if ($i <= 20) {   // datos personales opcionales (D14): solo algunos
+                DatoPersonal::firstOrCreate(['empleado_id' => $e->id], ['curp' => 'XAXX900101'.($i % 2 ? 'H' : 'M').'VZXXX'.chr(65 + intdiv($i, 10)).($i % 10),
+                    'fecha_nacimiento' => '1990-01-01', 'sexo' => $i % 2 ? 'H' : 'M']);
+            }
+            $tipo = ['SINDICALIZADO', 'CONFIANZA', 'LISTA_RAYA'][$i % 3];
+            Adscripcion::firstOrCreate(['empleado_id' => $e->id, 'fecha_inicio' => '2026-01-01'], [
+                'departamento_id' => $area->id, 'puesto_id' => $puesto->id, 'tipo_nomina_id' => $nominas[['MECANIZADA', 'CONFIANZA', 'LISTA_RAYA'][$i % 3]],
+                'tipo_trabajador_id' => $tipos[$tipo], 'fuente' => 'pantalla',
             ]);
             $plaza = Plaza::firstOrCreate(['clave_presupuestal' => sprintf('DEMO-PZ-%03d', $i)],
                 ['puesto_id' => $puesto->id, 'departamento_id' => $area->id, 'nivel_salarial_id' => $nivel->id, 'estatus' => 'ocupada']);
             Nombramiento::firstOrCreate(['empleado_id' => $e->id, 'plaza_id' => $plaza->id], [
-                'tipo_trabajador_id' => $tipos[['SINDICALIZADO', 'CONFIANZA', 'LISTA_RAYA'][$i % 3]], 'regimen_seguridad_social_id' => $regimen,
+                'tipo_trabajador_id' => $tipos[$tipo], 'regimen_seguridad_social_id' => $regimen,
                 'nivel_salarial_id' => $nivel->id, 'tipo_nombramiento' => 'definitivo', 'sueldo_mensual' => (string) (12000 + $i * 300),
                 'compensacion_mensual' => '0', 'periodicidad' => 'quincenal', 'fecha_ingreso_antiguedad' => '2020-01-01',
                 'fecha_inicio' => '2026-01-01', 'estatus' => 'vigente', 'documento_fundamento' => 'SINTÉTICO',
@@ -171,7 +189,7 @@ class DatosSinteticosSeeder extends Seeder
                 [$clave, $retardo] = $clasificador->clasificar($entrada, $checadas, $horario->esDescanso($fecha), $festivo, $incidencia, $areaCaptura->id !== $area->id);
                 $r = $registro->guardar($e, $fecha, ['codigo' => $clave, 'fuente' => 'reloj', 'departamento_id' => $areaCaptura->id,
                     'hora_llegada' => $checadas[0] ?? null, 'hora_salida' => $checadas[1] ?? null, 'minutos_retardo' => $retardo, 'es_automatico' => true,
-                    'clave_origen' => "SYN-RELOJ-{$e->numero_empleado}-{$fecha}"], $admin);
+                    'clave_origen' => "SYN-RELOJ-{$e->matricula}-{$fecha}"], $admin);
                 if ($dia <= 22 && $r['registro']) {
                     $registro->validar($r['registro'], $rh);   // la primera semana ya revisada por RH
                 }

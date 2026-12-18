@@ -7,7 +7,9 @@ use App\Domains\Asistencia\Models\AsistenciaHistorial;
 use App\Domains\Asistencia\Models\CierreAsistencia;
 use App\Domains\Asistencia\Models\CodigoAsistencia;
 use App\Domains\Asistencia\Models\DiaFestivo;
+use App\Domains\Personal\Models\Adscripcion;
 use App\Domains\Personal\Models\Empleado;
+use App\Domains\Personal\Services\Adscripciones;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -45,8 +47,7 @@ class CalendarioPersona
         }
 
         return AsistenciaDiaria::where('empleado_id', $e->id)->whereIn('departamento_id', $areas)->exists()
-            || DB::table('nombramientos as n')->join('plazas as p', 'p.id', '=', 'n.plaza_id')
-                ->where('n.empleado_id', $e->id)->whereNull('n.deleted_at')->whereIn('p.departamento_id', $areas)->exists();
+            || Adscripcion::where('empleado_id', $e->id)->whereIn('departamento_id', $areas)->exists();
     }
 
     /**
@@ -103,10 +104,7 @@ class CalendarioPersona
             'resumen' => $resumen,
             'dia' => $this->dia($u, $e, $dia, $registros[$dia] ?? null, $codigos),
             'codigos' => $codigos->where('activo', true)->values(),
-            'area' => DB::table('nombramientos as n')->join('plazas as p', 'p.id', '=', 'n.plaza_id')->join('departamentos as d', 'd.id', '=', 'p.departamento_id')
-                ->where('n.empleado_id', $e->id)->whereNull('n.deleted_at')->where('n.fecha_inicio', '<=', $fin->toDateString())
-                ->where(fn ($x) => $x->whereNull('n.fecha_fin')->orWhere('n.fecha_fin', '>=', $inicio->toDateString()))
-                ->orderByDesc('n.fecha_inicio')->value('d.nombre'),
+            'area' => app(Adscripciones::class)->nombresDeArea([$e->id], $inicio->toDateString(), $fin->toDateString())[$e->id] ?? null,
         ];
     }
 

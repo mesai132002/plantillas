@@ -25,7 +25,7 @@ use Illuminate\Support\Facades\DB;
  *   POST   /asistencia/permisos/{permiso}/cambiar      asistencia.permisos.cambiar    asistencia.permisos_autorizar, otro tipo + motivo
  *   DELETE /asistencia/permisos/{permiso}              asistencia.permisos.cancelar   quien lo registró (o RH), si sigue por autorizar
  *
- * El formulario manda «tipo» (PermisosAsistencia::TIPOS), «numero_empleado», «fecha_inicio» y «fecha_fin» (o «fecha», como el
+ * El formulario manda «tipo» (PermisosAsistencia::TIPOS), «matricula», «fecha_inicio» y «fecha_fin» (o «fecha», como el
  * de A3f), horas para el permiso por horas, folio y motivo. Sin «tipo» y con horas, es un permiso por horas (A3f).
  * Lo que no se puede (otra área, se encima, ya decidido) regresa con aviso ámbar; todo queda en la bitácora.
  */
@@ -68,7 +68,7 @@ class PermisosController
             'puedeRegistrar' => $u->tienePermiso('asistencia.capturar'),
             'puedeAutorizar' => $u->tienePermiso('asistencia.permisos_autorizar'),
             'esRh' => $u->tienePermiso('asistencia.todas_las_areas'),
-            'previo' => ['numero_empleado' => $persona?->numero_empleado, 'fecha' => $d['fecha'] ?? now()->toDateString(), 'empleado' => $persona],
+            'previo' => ['matricula' => $persona?->matricula, 'fecha' => $d['fecha'] ?? now()->toDateString(), 'empleado' => $persona],
             'pendientes' => $pendientes->para($u, $cuadricula->periodo(null)),
         ]);
     }
@@ -81,7 +81,7 @@ class PermisosController
         $porHoras = $r->input('tipo') === 'PERMISO_HORAS';
         $d = $r->validate([
             'tipo' => 'required|in:'.implode(',', array_keys(PermisosAsistencia::TIPOS)),
-            'numero_empleado' => 'required|string|max:30',
+            'matricula' => 'required|string|max:30',
             'fecha_inicio' => 'required|date_format:Y-m-d',
             'fecha_fin' => $porHoras ? ['exclude'] : ['required', 'date_format:Y-m-d', 'after_or_equal:fecha_inicio'],   // por horas: un solo día
             'hora_inicio' => [$porHoras ? 'required' : 'nullable', self::HORA],
@@ -92,12 +92,12 @@ class PermisosController
         ], [
             'hora_fin.after' => 'La hora de fin debe ser después de la de inicio.', 'motivo.required' => 'Escribe el motivo.',
             'fecha_fin.after_or_equal' => '«Hasta» no puede ser antes de «desde».', 'tipo.required' => 'Elige qué se registra.',
-        ], ['numero_empleado' => 'número de empleado', 'fecha_inicio' => 'desde', 'fecha_fin' => 'hasta', 'hora_inicio' => 'desde la hora', 'hora_fin' => 'hasta la hora']);
+        ], ['matricula' => 'matrícula', 'fecha_inicio' => 'desde', 'fecha_fin' => 'hasta', 'hora_inicio' => 'desde la hora', 'hora_fin' => 'hasta la hora']);
         $atras = redirect()->route('asistencia.permisos')->withInput();
 
-        $empleado = Empleado::where('numero_empleado', trim($d['numero_empleado']))->first();
+        $empleado = Empleado::where('matricula', trim($d['matricula']))->first();
         if (! $empleado) {
-            return $atras->withErrors(['numero_empleado' => 'No existe el número de empleado '.trim($d['numero_empleado']).'.']);
+            return $atras->withErrors(['matricula' => 'No existe la matrícula '.trim($d['matricula']).'.']);
         }
         try {
             $res = $this->servicio()->registrar($u, $empleado, $d['tipo'], $d['fecha_inicio'], $d['fecha_fin'] ?? $d['fecha_inicio'],

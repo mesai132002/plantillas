@@ -3,20 +3,21 @@
 namespace App\Domains\Asistencia\Services;
 
 use App\Domains\Asistencia\Models\Horario;
+use App\Domains\Personal\Services\Adscripciones;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Qué horario le toca a una persona en una fecha (2026-12-16, A3f; Ivan: «capas, gana la más particular»).
  *
  * Orden (gana la primera que tenga un horario vigente ese día):
  *   1. persona                     el horario puesto a esa persona
- *   2. puesto                      el de su puesto (plaza del nombramiento vigente)
- *   3. área + tipo de trabajador   el de su área de adscripción para su tipo (sindicalizado, confianza…)
- *   4. área                        el de su área de adscripción
- *   5. tipo de trabajador          el de su tipo
+ *   2. puesto                      el de su puesto
+ *   3. área + tipo de nómina       el de su área para su tipo de nómina (confianza, mecanizada…)
+ *   4. área                        el de su área
+ *   5. tipo de nómina              el de su tipo de nómina
  *   6. general                     el de todo el Ayuntamiento
- * Área, puesto y tipo salen del nombramiento vigente ese día (plaza → área y puesto; nombramiento → tipo de trabajador).
+ * 2026-12-18 (A7): área, puesto y tipo de nómina salen de su ADSCRIPCIÓN ese día (Personal\Services\Adscripciones), no del
+ * nombramiento; la capa «tipo» es el tipo de nómina (antes, tipo de trabajador).
  * Si en una capa hay dos vigentes, gana el que empezó más reciente. Solo lee; carga la tabla de horarios una vez por petición.
  */
 class ResolutorHorario
@@ -25,39 +26,18 @@ class ResolutorHorario
 
     private ?Collection $horarios = null;
 
-    /** @var array<int, list<object>> empleado_id => sus nombramientos (fecha_inicio, fecha_fin, departamento_id, puesto_id, tipo_trabajador_id) */
-    private array $nombramientos = [];
+    public function __construct(private Adscripciones $adscripciones) {}
 
-    /** Carga de una vez los nombramientos de varias personas (para la cuadrícula). */
+    /** Carga de una vez las adscripciones de varias personas (para la cuadrícula). */
     public function precargar(array $empleadoIds): void
     {
-        $faltan = array_values(array_diff(array_unique(array_map('intval', $empleadoIds)), array_keys($this->nombramientos)));
-        if ($faltan === []) {
-            return;
-        }
-        foreach ($faltan as $id) {
-            $this->nombramientos[$id] = [];
-        }
-        DB::table('nombramientos as n')->join('plazas as p', 'p.id', '=', 'n.plaza_id')
-            ->whereIn('n.empleado_id', $faltan)->whereNull('n.deleted_at')
-            ->orderByDesc('n.fecha_inicio')
-            ->get(['n.empleado_id', 'n.fecha_inicio', 'n.fecha_fin', 'p.departamento_id', 'p.puesto_id', 'n.tipo_trabajador_id'])
-            ->each(function ($n) {
-                $this->nombramientos[(int) $n->empleado_id][] = $n;
-            });
+        $this->adscripciones->precargar($empleadoIds);
     }
 
-    /** Área, puesto y tipo de trabajador de la persona en esa fecha (null si no tiene nombramiento vigente). */
+    /** Área, puesto y tipo de nómina de la persona en esa fecha (null si ese día no tiene adscripción). */
     public function contexto(int $empleadoId, string $fecha): array
     {
-        $this->precargar([$empleadoId]);
-        foreach ($this->nombramientos[$empleadoId] as $n) {   // ya vienen del más reciente al más viejo
-            if (substr((string) $n->fecha_inicio, 0, 10) <= $fecha && ($n->fecha_fin === null || substr((string) $n->fecha_fin, 0, 10) >= $fecha)) {
-                return ['departamento_id' => (int) $n->departamento_id, 'puesto_id' => (int) $n->puesto_id, 'tipo_trabajador_id' => (int) $n->tipo_trabajador_id];
-            }
-        }
-
-        return ['departamento_id' => null, 'puesto_id' => null, 'tipo_trabajador_id' => null];
+        return $this->adscripciones->contexto($empleadoId, $fecha);
     }
 
     /**
@@ -104,9 +84,9 @@ class ResolutorHorario
         $de = match ($h->capa()) {
             'persona' => 'Horario propio de la persona',
             'puesto' => 'Horario del puesto '.($h->puesto?->nombre ?? ''),
-            'area_tipo' => 'Horario de '.($h->departamento?->nombre ?? '').' para '.mb_strtolower($h->tipoTrabajador?->nombre ?? ''),
+            'area_tipo' => 'Horario de '.($h->departamento?->nombre ?? '').' para '.mb_strtolower($h->tipoNomina?->nombre ?? ''),
             'area' => 'Horario del área '.($h->departamento?->nombre ?? ''),
-            'tipo' => 'Horario del tipo de trabajador '.mb_strtolower($h->tipoTrabajador?->nombre ?? ''),
+            'tipo' => 'Horario del tipo de nómina '.mb_strtolower($h->tipoNomina?->nombre ?? ''),
             default => 'Horario general',
         };
 
@@ -119,16 +99,16 @@ class ResolutorHorario
             'persona' => (int) $h->empleado_id === $empleadoId,
             'puesto' => $ctx['puesto_id'] !== null && (int) $h->puesto_id === $ctx['puesto_id'],
             'area_tipo' => $ctx['departamento_id'] !== null && (int) $h->departamento_id === $ctx['departamento_id']
-                && (int) $h->tipo_trabajador_id === $ctx['tipo_trabajador_id'],
+                && $ctx['tipo_nomina_id'] !== null && (int) $h->tipo_nomina_id === $ctx['tipo_nomina_id'],
             'area' => $ctx['departamento_id'] !== null && (int) $h->departamento_id === $ctx['departamento_id'],
-            'tipo' => $ctx['tipo_trabajador_id'] !== null && (int) $h->tipo_trabajador_id === $ctx['tipo_trabajador_id'],
+            'tipo' => $ctx['tipo_nomina_id'] !== null && (int) $h->tipo_nomina_id === $ctx['tipo_nomina_id'],
             default => true,
         };
     }
 
     private function horarios(): Collection
     {
-        return $this->horarios ??= Horario::with(['departamento', 'tipoTrabajador', 'puesto', 'empleado'])
+        return $this->horarios ??= Horario::with(['departamento', 'tipoNomina', 'puesto', 'empleado'])
             ->orderByDesc('vigente_desde')->orderByDesc('id')->get();
     }
 }

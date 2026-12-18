@@ -170,9 +170,14 @@ class ImportacionAsistenciaController
     /**
      * La plantilla (2026-12-16, A3f): un Excel con listas desplegables de persona (sus áreas), código y horas (PlantillaAsistencia).
      * ?formato=csv: el CSV simple de ejemplo, con datos sintéticos, para sistemas que solo sacan CSV (Excel lo abre bien por el BOM).
+     * 2026-12-18: si PHP no tiene la extensión zip (el XLSX es un ZIP), se avisa y se ofrece el CSV en vez de un error 500.
      */
-    public function plantilla(Request $r, PlantillaAsistencia $plantilla): BinaryFileResponse|StreamedResponse
+    public function plantilla(Request $r, PlantillaAsistencia $plantilla): BinaryFileResponse|StreamedResponse|RedirectResponse
     {
+        if ($r->query('formato') !== 'csv' && ! class_exists(\ZipArchive::class)) {
+            return redirect()->route('asistencia.importar')->with('aviso', 'El Excel no se puede generar ahora: a PHP le falta la extensión zip '
+                .'(«extension=zip» en php.ini; después reiniciar el servidor). Mientras, usa la plantilla CSV: '.route('asistencia.importar.plantilla', ['formato' => 'csv']));
+        }
         if ($r->query('formato') !== 'csv') {
             return response()->download($plantilla->xlsx($r->user()), 'plantilla-asistencia.xlsx',
                 ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'])->deleteFileAfterSend();
@@ -183,7 +188,7 @@ class ImportacionAsistenciaController
             fwrite($h, "\xEF\xBB\xBF");
             fputcsv($h, array_keys(LectorArchivoAsistencia::COLUMNAS), ',', '"', '');
             $hoy = now();
-            // Mismo orden que LectorArchivoAsistencia::COLUMNAS: numero_empleado, fecha, codigo, departamento_id, hora_llegada,
+            // Mismo orden que LectorArchivoAsistencia::COLUMNAS: matricula, fecha, codigo, departamento_id, hora_llegada,
             // hora_salida, minutos_retardo, observaciones, clave_origen.
             fputcsv($h, ['SYN-0001', $hoy->format('Y-m-d'), 'A', '', '08:55', '16:00', '', '', ''], ',', '"', '');
             fputcsv($h, ['SYN-0002', $hoy->format('Y-m-d'), 'R', '', '09:20', '16:05', '20', '', ''], ',', '"', '');
@@ -214,14 +219,14 @@ class ImportacionAsistenciaController
     private function columnas(): array
     {
         return [
-            ['numero_empleado', true, 'Número de empleado, tal como está en el sistema', 'SYN-0001'],
+            ['matricula', true, 'Matrícula, tal como está en el sistema', 'SYN-0001'],
             ['fecha', true, 'El día: AAAA-MM-DD o DD/MM/AAAA', '2026-12-16'],
             ['codigo', true, 'La letra o el número del código (tabla de abajo)', 'A'],
             ['hora_llegada', false, 'Hora de llegada, HH:MM (24 horas)', '09:20'],
             ['hora_salida', false, 'Hora de salida, HH:MM: con la de llegada se revisa si cumplió su jornada', '16:00'],
             ['minutos_retardo', false, 'Minutos de retardo (número)', '20'],
             ['observaciones', false, 'Notas, p. ej. el folio de una incapacidad', 'Folio 123'],
-            ['departamento_id', false, 'Número del área; si va vacío, el área de su nombramiento', ''],
+            ['departamento_id', false, 'Número del área; si va vacío, el área donde está adscrita', ''],
             ['clave_origen', false, 'Clave única de la fila en tu sistema (evita duplicados); si va vacía se calcula', ''],
         ];
     }

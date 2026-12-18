@@ -3,15 +3,18 @@
 namespace App\Domains\Personal\Models;
 
 use App\Domains\Asistencia\Models\AsistenciaDiaria;
+use App\Domains\Personal\Services\Adscripciones;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 /**
- * La persona (2026-12-08, de «etapas 1-8»). CURP, RFC y NSS van cifrados con APP_KEY y nunca salen en JSON ni en la bitácora;
- * la CURP se busca y se hace única con curp_hash (HMAC-SHA256 con APP_KEY: por eso la llave es la misma en laptop y servidor).
+ * La persona (2026-12-08, de «etapas 1-8»).
+ * 2026-12-18 (A7): como la da RH. «matricula» (antes numero_empleado, D7) y «nombre_completo» tal cual viene en el Excel; nombre y
+ * apellidos son opcionales (si se dan y falta nombre_completo, se arma con ellos). CURP, RFC, NSS, nacimiento y sexo están en
+ * datos_personales (D14, opcional). Dónde trabaja: adscripciones (Personal\Services\Adscripciones).
  * Datos de prueba: siempre sintéticos (SYN-…, «PERSONA SINTETICA»).
  */
 class Empleado extends Model
@@ -19,36 +22,19 @@ class Empleado extends Model
     use SoftDeletes;
 
     protected $table = 'empleados';
-    protected $guarded = ['id', 'curp_hash'];
-    protected $hidden = ['curp', 'curp_hash', 'rfc', 'nss'];
-    protected $casts = [
-        'curp' => 'encrypted',
-        'rfc' => 'encrypted',
-        'nss' => 'encrypted',
-        'fecha_nacimiento' => 'date',
-    ];
+    protected $guarded = ['id'];
 
     protected static function booted(): void
     {
         static::saving(function (self $e) {
-            if ($e->isDirty('curp')) {
-                $e->curp = strtoupper(trim((string) $e->curp));
-                $e->curp_hash = self::hashCurp($e->curp);
+            $e->matricula = trim((string) $e->matricula);
+            if (! filled($e->nombre_completo)) {
+                $e->nombre_completo = trim(preg_replace('/\s+/u', ' ', "{$e->nombre} {$e->apellido_paterno} {$e->apellido_materno}"));
             }
         });
     }
 
-    public static function hashCurp(string $curp): string
-    {
-        return hash_hmac('sha256', strtoupper(trim($curp)), (string) config('app.key'));
-    }
-
-    protected function nombreCompleto(): Attribute
-    {
-        return Attribute::get(fn () => trim("{$this->nombre} {$this->apellido_paterno} {$this->apellido_materno}"));
-    }
-
-    /** Busca por número, nombre o apellidos, o por CURP exacta (vía hash). */
+    /** Busca por matrícula o nombre, o por CURP exacta (en sus datos personales, vía hash). */
     public function scopeBuscar(Builder $q, ?string $termino): Builder
     {
         if (! filled($termino)) {
@@ -57,14 +43,22 @@ class Empleado extends Model
         $t = trim($termino);
 
         return $q->where(function ($w) use ($t) {
-            $w->where('numero_empleado', 'ilike', "%{$t}%")
-                ->orWhere('nombre', 'ilike', "%{$t}%")
-                ->orWhere('apellido_paterno', 'ilike', "%{$t}%")
-                ->orWhere('apellido_materno', 'ilike', "%{$t}%");
+            $w->where('empleados.matricula', 'ilike', "%{$t}%")
+                ->orWhere('empleados.nombre_completo', 'ilike', '%'.preg_replace('/\s+/u', '%', $t).'%');
             if (preg_match('/^[A-Za-z]{4}\d{6}[A-Za-z0-9]{8}$/', $t)) {
-                $w->orWhere('curp_hash', self::hashCurp($t));
+                $w->orWhereHas('datosPersonales', fn ($d) => $d->where('curp_hash', DatoPersonal::hashCurp($t)));
             }
         });
+    }
+
+    public function datosPersonales(): HasOne
+    {
+        return $this->hasOne(DatoPersonal::class);
+    }
+
+    public function adscripciones(): HasMany
+    {
+        return $this->hasMany(Adscripcion::class);
     }
 
     public function nombramientos(): HasMany
@@ -87,11 +81,9 @@ class Empleado extends Model
         return $this->hasMany(AsistenciaDiaria::class);
     }
 
-    /** Área (departamento) en la que está adscrita la persona en una fecha, según su nombramiento vigente → plaza. */
+    /** Área en la que trabaja la persona en una fecha (su adscripción; 2026-12-18, antes nombramiento → plaza). */
     public function departamentoEn(string $fecha): ?int
     {
-        $n = $this->nombramientos()->vigentesEn($fecha)->with('plaza')->orderByDesc('fecha_inicio')->first();
-
-        return $n?->plaza?->departamento_id;
+        return app(Adscripciones::class)->areaEn($this->id, $fecha);
     }
 }

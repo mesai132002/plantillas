@@ -74,14 +74,14 @@
             @else
                 <div class="ui-tabla-caja ui-caja-alta">
                     <table class="ui-tabla">
-                        <thead><tr><th scope="col">Atiende</th><th scope="col">Puede capturar</th><th scope="col">Área</th><th scope="col">Dependencia</th></tr></thead>
+                        <thead><tr><th scope="col">Atiende</th><th scope="col">Puede capturar</th><th scope="col">Área</th><th scope="col">Dirección</th></tr></thead>
                         <tbody>
                             @foreach($departamentos as $d)
                                 <tr>
                                     <td data-et="Atiende"><input type="checkbox" name="areas[]" value="{{ $d->id }}" aria-label="Atiende {{ $d->nombre }}" @checked(in_array($d->id, $areasMarcadas, true))></td>
                                     <td data-et="Puede capturar"><input type="checkbox" name="captura[]" value="{{ $d->id }}" aria-label="Puede capturar en {{ $d->nombre }}" @checked(in_array($d->id, $capturaMarcada, true))></td>
                                     <td data-et="Área" class="ui-t1"><b>{{ $d->nombre }}</b> <span class="ui-mono">{{ $d->clave }}</span></td>
-                                    <td data-et="Dependencia">{{ $d->dependencia?->nombre }}</td>
+                                    <td data-et="Dirección">{{ $d->direccion?->nombre }}</td>
                                 </tr>
                             @endforeach
                         </tbody>

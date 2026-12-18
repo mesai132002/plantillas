@@ -51,7 +51,7 @@ class ImportacionAsistenciaWebTest extends TestCase
         $this->assertSame(0, AsistenciaDiaria::count(), 'Revisar no registra nada.');
         $fila = $lote->filas()->orderBy('numero_fila')->first();
         $this->assertSame(2, $fila->numero_fila, 'El número de fila es el renglón del archivo.');
-        $this->assertEquals(['numero_empleado' => 'SYN-800', 'fecha' => '2026-12-17', 'codigo' => 'A', 'hora_llegada' => ''], $fila->datos,
+        $this->assertEquals(['matricula' => 'SYN-800', 'fecha' => '2026-12-17', 'codigo' => 'A', 'hora_llegada' => ''], $fila->datos,
             'Solo se guardan las columnas reconocidas, ya normalizadas (PostgreSQL reordena las llaves: se compara sin orden).');
 
         $this->actingAs($rh)->get(route('asistencia.importar.lote', $lote))->assertOk()
@@ -60,7 +60,7 @@ class ImportacionAsistenciaWebTest extends TestCase
         $this->actingAs($rh)->post(route('asistencia.importar.aplicar', $lote))
             ->assertRedirect(route('asistencia.importar.lote', $lote))->assertSessionHas('estado');
         $this->assertSame('aplicado', $lote->fresh()->estatus);
-        $r = AsistenciaDiaria::with('codigo')->where('empleado_id', Empleado::where('numero_empleado', 'SYN-801')->value('id'))->firstOrFail();
+        $r = AsistenciaDiaria::with('codigo')->where('empleado_id', Empleado::where('matricula', 'SYN-801')->value('id'))->firstOrFail();
         $this->assertSame(['R', 'rh', 'capturado', '09:20', $a->id], [$r->codigo->clave, $r->fuente, $r->estatus_validacion,
             substr($r->hora_llegada, 0, 5), $r->departamento_id]);
         $this->assertTrue(EventoBitacora::where('accion', 'asistencia.lote_aplicado')->exists());
@@ -76,7 +76,7 @@ class ImportacionAsistenciaWebTest extends TestCase
     {
         $this->muestra();
         $rh = $this->usuarioCon(self::RH);
-        $archivo = UploadedFile::fake()->createWithContent('sin-codigo.csv', "numero_empleado,fecha\nSYN-800,2026-12-17\n");
+        $archivo = UploadedFile::fake()->createWithContent('sin-codigo.csv', "matricula,fecha\nSYN-800,2026-12-17\n");
 
         $this->actingAs($rh)->from('/asistencia/importar')->post('/asistencia/importar', ['archivo' => $archivo])
             ->assertRedirect('/asistencia/importar')->assertSessionHasErrors(['archivo' => 'Al archivo le falta la columna codigo. La primera fila debe tener los encabezados; descarga la plantilla para ver el formato.']);
@@ -91,7 +91,7 @@ class ImportacionAsistenciaWebTest extends TestCase
         [$a] = $this->muestra();
         $jefe = $this->usuarioCon(self::JEFE, [$a]);
         $malo = $this->xlsx([
-            ['numero_empleado', 'fecha', 'codigo'],
+            ['matricula', 'fecha', 'codigo'],
             ['SYN-800', '17/12/2026', 1],
             ['SYN-999', '17/12/2026', 'A'],
             ['SYN-810', '17/12/2026', 'A'],     // es del área B: el jefe solo atiende A
@@ -102,7 +102,7 @@ class ImportacionAsistenciaWebTest extends TestCase
         $lote = LoteAsistencia::firstOrFail();
         $this->assertSame(['rechazado', 'area', 3], [$lote->estatus, $lote->fuente, $lote->filas_con_error]);
         $this->actingAs($jefe)->get(route('asistencia.importar.lote', $lote))->assertOk()
-            ->assertSee('No se aplicó nada.')->assertSee('No existe el número de empleado SYN-999.')
+            ->assertSee('No se aplicó nada.')->assertSee('No existe la matrícula SYN-999.')
             ->assertSee('Esa persona o área no está entre tus áreas autorizadas.')->assertSee('Código desconocido')
             ->assertSee('Subir el archivo corregido')->assertDontSee('Qué pasará al aplicar');
         $this->actingAs($jefe)->post(route('asistencia.importar.aplicar', $lote))->assertSessionHas('aviso');
@@ -126,11 +126,11 @@ class ImportacionAsistenciaWebTest extends TestCase
         $rh = $this->usuarioCon(self::RH);
         $registro = app(RegistroAsistencia::class);
         $poner = fn (string $numero, string $fecha, string $codigo) => $registro->guardar(
-            Empleado::where('numero_empleado', $numero)->firstOrFail(), $fecha, ['codigo' => $codigo, 'fuente' => 'rh', 'departamento_id' => $a->id], $rh)['registro'];
+            Empleado::where('matricula', $numero)->firstOrFail(), $fecha, ['codigo' => $codigo, 'fuente' => 'rh', 'departamento_id' => $a->id], $rh)['registro'];
         $registro->validar($poner('SYN-800', '2026-12-17', 'A'), $rh);
         $poner('SYN-801', '2026-12-17', 'A');
 
-        $csv = "numero_empleado,fecha,codigo,observaciones\nSYN-800,2026-12-17,I,Folio 77\nSYN-801,2026-12-17,A,\n";
+        $csv = "matricula,fecha,codigo,observaciones\nSYN-800,2026-12-17,I,Folio 77\nSYN-801,2026-12-17,A,\n";
         $this->actingAs($rh)->post('/asistencia/importar', ['archivo' => UploadedFile::fake()->createWithContent('cambios.csv', $csv)]);
         $lote = LoteAsistencia::firstOrFail();
         $this->actingAs($rh)->get(route('asistencia.importar.lote', $lote))->assertOk()
@@ -143,17 +143,17 @@ class ImportacionAsistenciaWebTest extends TestCase
             ->assertSessionHas('estado');
         $lote->refresh();
         $this->assertSame([1, 1], [$lote->filas_aplicadas, $lote->filas_duplicadas]);
-        $cambiado = AsistenciaDiaria::with('codigo')->where('empleado_id', Empleado::where('numero_empleado', 'SYN-800')->value('id'))->firstOrFail();
+        $cambiado = AsistenciaDiaria::with('codigo')->where('empleado_id', Empleado::where('matricula', 'SYN-800')->value('id'))->firstOrFail();
         $this->assertSame(['I', 'capturado', 'Folio 77'], [$cambiado->codigo->clave, $cambiado->estatus_validacion, $cambiado->observaciones]);
         $this->assertSame('Incapacidad que mandó el área', AsistenciaHistorial::where('asistencia_diaria_id', $cambiado->id)
             ->where('accion', 'corregido')->value('motivo'));
-        $igual = AsistenciaDiaria::where('empleado_id', Empleado::where('numero_empleado', 'SYN-801')->value('id'))->firstOrFail();
+        $igual = AsistenciaDiaria::where('empleado_id', Empleado::where('matricula', 'SYN-801')->value('id'))->firstOrFail();
         $this->assertSame(1, AsistenciaHistorial::where('asistencia_diaria_id', $igual->id)->count(), 'Lo que ya estaba igual no se toca.');
 
         // Día cerrado del área: la fila no pasa la revisión.
         CierreAsistencia::create(['departamento_id' => $a->id, 'fecha' => '2026-12-18', 'estatus' => 'cerrado', 'cerrado_por' => $rh->id, 'cerrado_en' => now()]);
         $this->actingAs($rh)->post('/asistencia/importar', ['archivo' => UploadedFile::fake()->createWithContent('cerrado.csv',
-            "numero_empleado,fecha,codigo\nSYN-800,2026-12-18,A\n")]);
+            "matricula,fecha,codigo\nSYN-800,2026-12-18,A\n")]);
         $cerrado = LoteAsistencia::orderByDesc('id')->firstOrFail();
         $this->assertSame('rechazado', $cerrado->estatus);
         $this->assertStringContainsString('está cerrado', $cerrado->filas()->firstOrFail()->errores[0]);
@@ -170,7 +170,7 @@ class ImportacionAsistenciaWebTest extends TestCase
         $this->actingAs($soloVer)->get('/asistencia')->assertOk()->assertDontSee('Importar archivo');
         $this->actingAs($jefe)->get('/asistencia')->assertOk()->assertSee('Importar archivo');
 
-        $csv = "numero_empleado,fecha,codigo\nSYN-800,2026-12-17,A\n";
+        $csv = "matricula,fecha,codigo\nSYN-800,2026-12-17,A\n";
         $this->actingAs($rh)->post('/asistencia/importar', ['archivo' => UploadedFile::fake()->createWithContent('rh.csv', $csv)]);
         $lote = LoteAsistencia::firstOrFail();
         $this->actingAs($jefe)->get(route('asistencia.importar.lote', $lote))->assertRedirect('/asistencia/importar')->assertSessionHas('aviso');

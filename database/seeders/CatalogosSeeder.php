@@ -6,6 +6,7 @@ use App\Domains\Asistencia\Models\CodigoAsistencia;
 use App\Domains\Personal\Models\Banco;
 use App\Domains\Personal\Models\RegimenSeguridadSocial;
 use App\Domains\Personal\Models\TipoIncidencia;
+use App\Domains\Personal\Models\TipoNomina;
 use App\Domains\Personal\Models\TipoTrabajador;
 use App\Domains\Seguridad\Models\ParametroSistema;
 use App\Domains\Seguridad\Models\Permiso;
@@ -112,6 +113,10 @@ class CatalogosSeeder extends Seeder
             ['HONORARIOS_ASIMILADOS', 'Honorarios asimilados a salarios']] as [$clave, $nombre]) {
             TipoTrabajador::updateOrCreate(['clave' => $clave], ['nombre' => $nombre]);
         }
+        // 2026-12-18 (A7, D5): la columna NOMINA del Excel de RH. Va en la adscripción y es la capa «tipo» de los horarios.
+        foreach ([['CONFIANZA', 'Confianza'], ['MECANIZADA', 'Mecanizada'], ['LISTA_RAYA', 'Lista de raya'], ['POLICIA', 'Policía']] as [$clave, $nombre]) {
+            TipoNomina::updateOrCreate(['clave' => $clave], ['nombre' => $nombre]);
+        }
         foreach ([['IMSS', 'Instituto Mexicano del Seguro Social'], ['IPE', 'Instituto de Pensiones del Estado'],
             ['SIN_SS', 'Sin seguridad social']] as [$clave, $nombre]) {
             RegimenSeguridadSocial::updateOrCreate(['clave' => $clave], ['nombre' => $nombre]);
@@ -145,6 +150,8 @@ class CatalogosSeeder extends Seeder
             ['tablero.datos_reales', false, 'La portada muestra datos reales (true) o de muestra (false), para cualquiera que la abra', null],
             ['asistencia.retardos_por_falta', 3, 'Cada cuántos retardos VALIDADOS se descuenta un día (0 = no se descuentan)', 'SINTÉTICO (etapas 1-8): validar con RH y el reglamento'],
             ['nomina.dias_base_mes', 30, 'Días del mes para el sueldo diario (sueldo mensual ÷ días)', 'Validar con Nómina y el reglamento'],
+            // 2026-12-18 (A7, P14): solo cuenta quedarse DESPUÉS de la salida; siempre es aviso, nunca pago (RH ajusta).
+            ['asistencia.tiempo_extra_desde_min', 15, 'Minutos después de la hora de salida desde los que se avisa tiempo extra (solo aviso, nunca pago)', 'Ivan, 2026-12-18 (P14): solo después de la salida; validar con RH'],
         ] as [$clave, $valor, $descripcion, $fuente]) {
             ParametroSistema::firstOrCreate(['clave' => $clave], ['valor' => ['valor' => $valor], 'descripcion' => $descripcion, 'fuente' => $fuente]);
         }

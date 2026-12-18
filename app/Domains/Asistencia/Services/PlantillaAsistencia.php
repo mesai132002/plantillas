@@ -4,6 +4,7 @@ namespace App\Domains\Asistencia\Services;
 
 use App\Domains\Asistencia\Models\CodigoAsistencia;
 use App\Domains\Personal\Models\Empleado;
+use App\Domains\Personal\Services\Adscripciones;
 use App\Models\User;
 use DateTimeImmutable;
 use OpenSpout\Common\Entity\Row;
@@ -41,7 +42,7 @@ class PlantillaAsistencia
 
     private const VINO = '5C113C';
 
-    public const ENCABEZADOS = ['Número de empleado', 'Fecha', 'Código', 'Hora de llegada', 'Hora de salida', 'Minutos de retardo', 'Observaciones'];
+    public const ENCABEZADOS = ['Matrícula', 'Fecha', 'Código', 'Hora de llegada', 'Hora de salida', 'Minutos de retardo', 'Observaciones'];
 
     /** Escribe la plantilla en un archivo temporal y regresa su ruta. */
     public function xlsx(User $u): string
@@ -68,7 +69,7 @@ class PlantillaAsistencia
             promptTitle: $titulo, prompt: $texto, errorTitle: 'Revisa el dato', error: $error);
         if ($personas !== []) {
             $opciones->addValidation(0, 2, 0, $ultima, new ListValidationRule(new CellReference(0, 2, 0, count($personas) + 1, true, 'Listas')),
-                $ayuda('Persona', 'Elige de la lista (solo las de tus áreas) o escribe el número de empleado.',
+                $ayuda('Persona', 'Elige de la lista (solo las de tus áreas) o escribe la matrícula.',
                     'Esa persona no está en la lista de tus áreas.'));
         }
         $opciones->addValidation(1, 2, 1, $ultima, new DateValidationRule(ValidationOperator::Between,
@@ -110,7 +111,7 @@ class PlantillaAsistencia
         $escritor->addRow(Row::fromValuesWithStyle(['Cómo llenar la plantilla de asistencia'], $subtitulo, 24));
         foreach ([
             '1. Llena la hoja «Capturas»: un renglón por persona y día. No cambies los encabezados del renglón 1.',
-            '2. Número de empleado, Fecha y Código son obligatorios. Las demás columnas son opcionales.',
+            '2. Matrícula, Fecha y Código son obligatorios. Las demás columnas son opcionales.',
             '3. Usa las listas desplegables (persona, código y horas) o escribe el dato. Al entrar a una celda aparece una ayuda.',
             '4. Hora de llegada y de salida en formato de 24 horas (08:05, 15:30). Con las dos, la pantalla revisa si cumplió su jornada.',
             '5. Minutos de retardo solo para «R». Observaciones: folio del justificante, oficio, etc.',
@@ -156,8 +157,8 @@ class PlantillaAsistencia
     }
 
     /**
-     * «SYN-0001 · PERSONA SINTETICA 01» de las personas en las que esta cuenta puede capturar (nombramiento vigente en los últimos
-     * 45 días). RH: todas.
+     * «SYN-0001 · PERSONA SINTETICA 01» de las personas en las que esta cuenta puede capturar (adscritas a sus áreas en los últimos
+     * 45 días; 2026-12-18, A7: antes el nombramiento). RH: todas.
      *
      * @return list<string>
      */
@@ -168,12 +169,9 @@ class PlantillaAsistencia
         $desde = now()->subDays(45)->toDateString();
 
         return Empleado::query()
-            ->whereExists(fn ($q) => $q->selectRaw('1')->from('nombramientos as n')->join('plazas as p', 'p.id', '=', 'n.plaza_id')
-                ->whereColumn('n.empleado_id', 'empleados.id')->whereNull('n.deleted_at')
-                ->where(fn ($x) => $x->whereNull('n.fecha_fin')->orWhere('n.fecha_fin', '>=', $desde))
-                ->when($areas !== null, fn ($q) => $q->whereIn('p.departamento_id', $areas)))
-            ->orderBy('numero_empleado')->limit(LectorArchivoAsistencia::MAX_FILAS)
-            ->get(['id', 'numero_empleado', 'nombre', 'apellido_paterno', 'apellido_materno'])
-            ->map(fn (Empleado $e) => $e->numero_empleado.' · '.$e->nombre_completo)->all();
+            ->whereExists(Adscripciones::existeEn('empleados.id', $areas, $desde, '9999-12-31'))
+            ->orderBy('matricula')->limit(LectorArchivoAsistencia::MAX_FILAS)
+            ->get(['id', 'matricula', 'nombre_completo'])
+            ->map(fn (Empleado $e) => $e->matricula.' · '.$e->nombre_completo)->all();
     }
 }

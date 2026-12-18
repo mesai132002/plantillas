@@ -12,7 +12,7 @@ use App\Domains\Nomina\Models\PeriodoNomina;
 use App\Domains\Organizacion\Models\Puesto;
 use App\Domains\Personal\Models\Empleado;
 use App\Domains\Personal\Models\Incidencia;
-use App\Domains\Personal\Models\TipoTrabajador;
+use App\Domains\Personal\Models\TipoNomina;
 use App\Domains\Seguridad\Models\EventoBitacora;
 use Database\Seeders\CatalogosSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -48,9 +48,9 @@ class HorariosPermisosWebTest extends TestCase
     {
         [$a] = $this->muestra();
         $rh = $this->usuarioCon(self::RH);
-        $syn900 = Empleado::where('numero_empleado', 'SYN-900')->value('id');
-        $syn901 = Empleado::where('numero_empleado', 'SYN-901')->value('id');
-        $confianza = TipoTrabajador::where('clave', 'CONFIANZA')->value('id');
+        $syn900 = Empleado::where('matricula', 'SYN-900')->value('id');
+        $syn901 = Empleado::where('matricula', 'SYN-901')->value('id');
+        $confianza = TipoNomina::where('clave', 'CONFIANZA')->value('id');   // 2026-12-18 (A7): la capa «tipo» es el tipo de nómina
         $capa = fn (int $empleado) => app(ResolutorHorario::class)->para($empleado, '2026-12-17')['capa'] ?? null;
         $poner = fn (array $datos) => $this->actingAs($rh)->post('/asistencia/horarios', $datos + [
             'nombre' => 'HORARIO SINTETICO', 'entrada' => '09:00', 'salida' => '16:00', 'descanso' => ['S', 'D'], 'tolerancia_min' => 10,
@@ -60,27 +60,27 @@ class HorariosPermisosWebTest extends TestCase
         $poner(['capa' => 'general'])->assertRedirect('/asistencia/horarios')->assertSessionHas('estado');
         $this->assertSame(['general', 'general'], [$capa($syn900), $capa($syn901)]);
 
-        $poner(['capa' => 'tipo', 'tipo_trabajador_id' => $confianza, 'entrada' => '08:30'])->assertSessionHas('estado');
+        $poner(['capa' => 'tipo', 'tipo_nomina_id' => $confianza, 'entrada' => '08:30'])->assertSessionHas('estado');
         $poner(['capa' => 'area', 'departamento_id' => $a->id, 'entrada' => '08:00', 'salida' => '15:00'])->assertSessionHas('estado');
         $this->assertSame(['area', 'tipo'], [$capa($syn900), $capa($syn901)]);
 
-        $poner(['capa' => 'area_tipo', 'departamento_id' => $a->id, 'tipo_trabajador_id' => $confianza, 'entrada' => '07:00', 'salida' => '14:00'])
+        $poner(['capa' => 'area_tipo', 'departamento_id' => $a->id, 'tipo_nomina_id' => $confianza, 'entrada' => '07:00', 'salida' => '14:00'])
             ->assertSessionHas('estado');
         $this->assertSame('area_tipo', $capa($syn900));
         $poner(['capa' => 'puesto', 'puesto_id' => Puesto::where('clave', 'SYN-P')->value('id'), 'entrada' => '06:00', 'salida' => '13:00'])
             ->assertSessionHas('estado');
         $this->assertSame(['puesto', 'puesto'], [$capa($syn900), $capa($syn901)]);
-        $poner(['capa' => 'persona', 'numero_empleado' => 'SYN-900', 'entrada' => '10:00', 'salida' => '17:00'])->assertSessionHas('estado');
+        $poner(['capa' => 'persona', 'matricula' => 'SYN-900', 'entrada' => '10:00', 'salida' => '17:00'])->assertSessionHas('estado');
         $this->assertSame(['persona', 'puesto'], [$capa($syn900), $capa($syn901)]);
 
         // Lo que falta o se encima se explica y no se guarda.
         $poner(['capa' => 'area'])->assertSessionHasErrors('departamento_id');
-        $poner(['capa' => 'persona', 'numero_empleado' => 'SYN-999'])->assertSessionHasErrors('numero_empleado');
+        $poner(['capa' => 'persona', 'matricula' => 'SYN-999'])->assertSessionHasErrors('matricula');
         $poner(['capa' => 'general', 'vigente_desde' => '2026-06-01'])->assertSessionHasErrors('vigente_desde');
         $this->assertSame(6, Horario::count());
 
         // Terminar el general y poner otro desde el día siguiente.
-        $general = Horario::whereNull('empleado_id')->whereNull('puesto_id')->whereNull('departamento_id')->whereNull('tipo_trabajador_id')->firstOrFail();
+        $general = Horario::whereNull('empleado_id')->whereNull('puesto_id')->whereNull('departamento_id')->whereNull('tipo_nomina_id')->firstOrFail();
         $this->actingAs($rh)->post("/asistencia/horarios/{$general->id}/terminar", ['hasta' => '2026-05-31'])->assertSessionHas('estado');
         $poner(['capa' => 'general', 'vigente_desde' => '2026-06-01', 'entrada' => '08:45'])->assertSessionHas('estado');
         $this->assertSame('2026-05-31', $general->fresh()->vigente_hasta->toDateString());
@@ -103,7 +103,7 @@ class HorariosPermisosWebTest extends TestCase
         $this->horarioGeneral();
         $rh = $this->usuarioCon(self::RH);
         $jefe = $this->usuarioCon(self::JEFE, [$a]);
-        $id = Empleado::where('numero_empleado', 'SYN-900')->value('id');
+        $id = Empleado::where('matricula', 'SYN-900')->value('id');
         $dia = "/asistencia/persona/{$id}?dia=2026-12-17";
 
         // Salió una hora antes: la jornada lo avisa en el día y en la cuadrícula (el código no cambia).
@@ -113,7 +113,7 @@ class HorariosPermisosWebTest extends TestCase
         $this->actingAs($jefe)->get('/asistencia?dia=2026-12-17')->assertOk()->assertSee('revisar: salió 1 h antes de las 16:00');
 
         // El jefe registra el permiso; mientras RH no lo autoriza, no cubre.
-        $this->actingAs($jefe)->post('/asistencia/permisos', ['numero_empleado' => 'SYN-900', 'fecha' => '2026-12-17', 'hora_inicio' => '15:00',
+        $this->actingAs($jefe)->post('/asistencia/permisos', ['matricula' => 'SYN-900', 'fecha' => '2026-12-17', 'hora_inicio' => '15:00',
             'hora_fin' => '16:00', 'motivo' => 'Cita médica sintética', 'volver' => 'dia'])
             ->assertRedirect(route('asistencia.persona', ['empleado' => $id, 'mes' => '2026-12', 'dia' => '2026-12-17']).'#dia');
         $permiso = Incidencia::porHoras()->firstOrFail();
@@ -122,9 +122,9 @@ class HorariosPermisosWebTest extends TestCase
 
         // El jefe no autoriza; tampoco registra para otra área; no se enciman dos permisos.
         $this->actingAs($jefe)->post("/asistencia/permisos/{$permiso->id}/autorizar")->assertForbidden();
-        $this->actingAs($jefe)->post('/asistencia/permisos', ['numero_empleado' => 'SYN-901', 'fecha' => '2026-12-17', 'hora_inicio' => '15:00',
+        $this->actingAs($jefe)->post('/asistencia/permisos', ['matricula' => 'SYN-901', 'fecha' => '2026-12-17', 'hora_inicio' => '15:00',
             'hora_fin' => '16:00', 'motivo' => 'Otra área'])->assertSessionHas('aviso');
-        $this->actingAs($jefe)->post('/asistencia/permisos', ['numero_empleado' => 'SYN-900', 'fecha' => '2026-12-17', 'hora_inicio' => '15:30',
+        $this->actingAs($jefe)->post('/asistencia/permisos', ['matricula' => 'SYN-900', 'fecha' => '2026-12-17', 'hora_inicio' => '15:30',
             'hora_fin' => '16:30', 'motivo' => 'Se encima'])->assertSessionHas('aviso');
         $this->assertSame(1, Incidencia::porHoras()->count());
 
@@ -137,14 +137,14 @@ class HorariosPermisosWebTest extends TestCase
         $this->actingAs($rh)->post("/asistencia/permisos/{$permiso->id}/autorizar")->assertSessionHas('aviso');   // ya estaba
 
         // Rechazar pide motivo, y el área lo ve; cancelar solo lo que sigue por autorizar.
-        $this->actingAs($jefe)->post('/asistencia/permisos', ['numero_empleado' => 'SYN-900', 'fecha' => '2026-12-18', 'hora_inicio' => '09:00',
+        $this->actingAs($jefe)->post('/asistencia/permisos', ['matricula' => 'SYN-900', 'fecha' => '2026-12-18', 'hora_inicio' => '09:00',
             'hora_fin' => '10:00', 'motivo' => 'Trámite sintético'])->assertSessionHas('estado');
         $otro = Incidencia::porHoras()->where('fecha_inicio', '2026-12-18')->firstOrFail();
         $this->actingAs($rh)->post("/asistencia/permisos/{$otro->id}/rechazar")->assertSessionHasErrors('motivo_rechazo');
         $this->actingAs($rh)->post("/asistencia/permisos/{$otro->id}/rechazar", ['motivo_rechazo' => 'Sin oficio del jefe'])->assertSessionHas('estado');
         $this->actingAs($jefe)->get('/asistencia/permisos?ver=rechazados')->assertOk()->assertSee('Sin oficio del jefe');
 
-        $this->actingAs($jefe)->post('/asistencia/permisos', ['numero_empleado' => 'SYN-900', 'fecha' => '2026-12-21', 'hora_inicio' => '09:00',
+        $this->actingAs($jefe)->post('/asistencia/permisos', ['matricula' => 'SYN-900', 'fecha' => '2026-12-21', 'hora_inicio' => '09:00',
             'hora_fin' => '09:30', 'motivo' => 'Se cancela'])->assertSessionHas('estado');
         $tercero = Incidencia::porHoras()->where('fecha_inicio', '2026-12-21')->firstOrFail();
         $this->actingAs($jefe)->delete("/asistencia/permisos/{$tercero->id}")->assertSessionHas('estado');
@@ -161,7 +161,7 @@ class HorariosPermisosWebTest extends TestCase
         [$a] = $this->muestra();
         $this->horarioGeneral();
         $jefe = $this->usuarioCon(self::JEFE, [$a]);
-        $id = Empleado::where('numero_empleado', 'SYN-900')->value('id');
+        $id = Empleado::where('matricula', 'SYN-900')->value('id');
         $url = "/asistencia/persona/{$id}/dia";
 
         $this->actingAs($jefe)->put($url, ['fecha' => '2026-12-17', 'codigo' => 'R', 'hora_llegada' => '09:25', 'hora_salida' => '16:00'])
@@ -209,7 +209,7 @@ class HorariosPermisosWebTest extends TestCase
         $lote = LoteAsistencia::firstOrFail();
         $this->assertSame('validado', $lote->estatus);
         $this->actingAs($rh)->post(route('asistencia.importar.aplicar', $lote))->assertSessionHas('estado');
-        $r = AsistenciaDiaria::with('codigo')->where('empleado_id', Empleado::where('numero_empleado', 'SYN-900')->value('id'))->firstOrFail();
+        $r = AsistenciaDiaria::with('codigo')->where('empleado_id', Empleado::where('matricula', 'SYN-900')->value('id'))->firstOrFail();
         $this->assertSame(['A', '09:00', '15:30'], [$r->codigo->clave, substr($r->hora_llegada, 0, 5), substr($r->hora_salida, 0, 5)]);
     }
 

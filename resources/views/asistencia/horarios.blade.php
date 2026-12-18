@@ -4,7 +4,7 @@
     Partes:
       1. «¿Qué horario le toca a…?»: persona + fecha → las seis capas, cuál gana y por qué.
       2. La lista: a quién aplica, horas, descanso, tolerancias, vigencia; «Editar» y «Terminar» (pone el último día; no se borra).
-    Orden de las capas (gana la primera con horario vigente): persona › puesto › área y tipo › área › tipo de trabajador › general.
+    Orden de las capas (gana la primera con horario vigente): persona › puesto › área y tipo de nómina › área › tipo de nómina › general (2026-12-18: tipo de nómina, antes tipo de trabajador).
 --}}
 @extends('layouts.app')
 
@@ -32,7 +32,7 @@
     </ol>
 
     {{-- 1. ¿Qué horario le toca a…? --}}
-    <x-ui.panel titulo="¿Qué horario le toca a…?" pista="Escribe un número de empleado o un nombre y la fecha">
+    <x-ui.panel titulo="¿Qué horario le toca a…?" pista="Escribe una matrícula o un nombre y la fecha">
         <form method="get" action="{{ route('asistencia.horarios') }}" class="ui-form ui-form-linea" role="search">
             <input type="hidden" name="ver" value="{{ $ver }}">
             <x-ui.campo etiqueta="Persona" nombre="buscar" tipo="search" :valor="$consulta['buscar']" maxlength="100" placeholder="SYN-0001 o nombre" />
@@ -43,7 +43,7 @@
             @if(! $consulta['persona'])
                 <p class="ui-vacio">No encontramos a nadie con «{{ $consulta['buscar'] }}».</p>
             @else
-                <p class="ui-capas-persona"><b>{{ $consulta['persona']->nombre_completo }}</b> <span class="ui-mono">{{ $consulta['persona']->numero_empleado }}</span>
+                <p class="ui-capas-persona"><b>{{ $consulta['persona']->nombre_completo }}</b> <span class="ui-mono">{{ $consulta['persona']->matricula }}</span>
                     · {{ date('d/m/Y', strtotime($consulta['fecha'])) }}</p>
                 <ol class="ui-cadena">
                     @foreach($consulta['cadena'] as $paso)

@@ -122,9 +122,9 @@ class CuentasController
     {
         return [
             'roles' => Rol::orderBy('nombre')->get(['id', 'clave', 'nombre', 'descripcion']),
-            'departamentos' => Departamento::with('dependencia:id,nombre')
+            'departamentos' => Departamento::areas()->with('direccion:id,nombre')
                 ->where(fn ($q) => $q->where('activo', true)->orWhereIn('id', $yaAsignadas))
-                ->orderBy('nombre')->get(['id', 'dependencia_id', 'clave', 'nombre']),
+                ->orderBy('nombre')->get(['id', 'direccion_id', 'clave', 'nombre']),
         ];
     }
 }

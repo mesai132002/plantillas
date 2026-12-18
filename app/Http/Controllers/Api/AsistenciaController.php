@@ -24,7 +24,7 @@ class AsistenciaController
     public function index(Request $r)
     {
         $u = $r->user();
-        $q = AsistenciaDiaria::with(['empleado:id,numero_empleado,nombre,apellido_paterno,apellido_materno', 'codigo:id,numero,clave,nombre,color'])
+        $q = AsistenciaDiaria::with(['empleado:id,matricula,nombre_completo', 'codigo:id,numero,clave,nombre,color'])
             ->orderByDesc('fecha')->orderBy('empleado_id');
         if ($r->filled('desde')) {
             $q->where('fecha', '>=', $r->date('desde')->format('Y-m-d'));
@@ -62,7 +62,7 @@ class AsistenciaController
     public function guardar(Request $r, RegistroAsistencia $registro)
     {
         $d = $r->validate([
-            'numero_empleado' => 'required|string|exists:empleados,numero_empleado',
+            'matricula' => 'required|string|exists:empleados,matricula',
             'fecha' => 'required|date_format:Y-m-d',
             'codigo' => 'required',
             'departamento_id' => 'nullable|integer|exists:departamentos,id',
@@ -73,7 +73,7 @@ class AsistenciaController
             'motivo' => 'nullable|string|max:500',
         ]);
         $u = $r->user();
-        $empleado = Empleado::where('numero_empleado', $d['numero_empleado'])->firstOrFail();
+        $empleado = Empleado::where('matricula', $d['matricula'])->firstOrFail();
         $departamentoId = $d['departamento_id'] ?? $empleado->departamentoEn($d['fecha']);
         abort_unless($u->puedeAtenderDepartamento($departamentoId, true), 403, 'Esa persona o área no está entre tus áreas autorizadas.');
 

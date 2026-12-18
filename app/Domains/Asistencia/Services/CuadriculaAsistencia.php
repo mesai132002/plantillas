@@ -9,12 +9,12 @@ use App\Domains\Asistencia\Models\DiaFestivo;
 use App\Domains\Nomina\Models\PeriodoNomina;
 use App\Domains\Organizacion\Models\Departamento;
 use App\Domains\Personal\Models\Empleado;
+use App\Domains\Personal\Services\Adscripciones;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Consulta de la pantalla /asistencia (2026-12-14, A3a). SOLO LEE: escribir sigue siendo RegistroAsistencia.
@@ -24,8 +24,8 @@ use Illuminate\Support\Facades\DB;
  *   - Si no (jefe de área): solo sus áreas (usuario_departamento). Ve los registros que capturó su área
  *     (asistencia_diaria.departamento_id), no los de otras áreas aunque sean de la misma persona.
  *
- * Renglones = personas con algún registro del periodo en esas áreas, o con nombramiento en una plaza de esas áreas durante el
- * periodo (así sale también quien no tiene ningún día capturado). Por eso SYN-0030 (adscrita al área C) sale en el área A desde el
+ * Renglones = personas con algún registro del periodo en esas áreas, o adscritas a esas áreas durante el periodo (así sale también
+ * quien no tiene ningún día capturado; 2026-12-18, A7: la adscripción, antes el nombramiento en una plaza). Por eso SYN-0030 (adscrita al área C) sale en el área A desde el
  * día 28 con «B»: la capturó el área A.
  *
  * Periodo: uno de periodos_nomina; sin elegir, el que contiene hoy, si no el abierto más reciente, si no el último; si no hay
@@ -100,7 +100,7 @@ class CuadriculaAsistencia
     {
         $ids = $this->areasPermitidas($u);
 
-        return Departamento::query()->when($ids !== null, fn ($q) => $q->whereIn('id', $ids))
+        return Departamento::areas()->when($ids !== null, fn ($q) => $q->whereIn('id', $ids))
             ->orderBy('nombre')->get(['id', 'clave', 'nombre']);
     }
 
@@ -119,8 +119,8 @@ class CuadriculaAsistencia
 
         $personas = $this->personasDelFiltro($areas, $desde, $hasta, $buscar);
         /** @var LengthAwarePaginator $pagina */
-        $pagina = (clone $personas)->orderBy('numero_empleado')
-            ->paginate(self::POR_PAGINA, ['empleados.id', 'numero_empleado', 'nombre', 'apellido_paterno', 'apellido_materno'], 'pagina')
+        $pagina = (clone $personas)->orderBy('matricula')
+            ->paginate(self::POR_PAGINA, ['empleados.id', 'matricula', 'nombre_completo'], 'pagina')
             ->withQueryString();
 
         $codigos = CodigoAsistencia::orderBy('numero')->get()->keyBy('id');
@@ -153,7 +153,7 @@ class CuadriculaAsistencia
                 ] : null;
             }
 
-            return ['id' => $e->id, 'numero' => $e->numero_empleado, 'nombre' => $e->nombre_completo,
+            return ['id' => $e->id, 'numero' => $e->matricula, 'nombre' => $e->nombre_completo,
                 'area' => $adscripcion[$e->id] ?? null, 'celdas' => $celdas, 'por_validar' => $porValidar];
         });
 
@@ -244,10 +244,7 @@ class CuadriculaAsistencia
                 $w->whereExists(fn ($q) => $q->selectRaw('1')->from('asistencia_diaria as ad')
                     ->whereColumn('ad.empleado_id', 'empleados.id')->whereBetween('ad.fecha', [$desde, $hasta])
                     ->when($areas !== null, fn ($q) => $q->whereIn('ad.departamento_id', $areas)))
-                    ->orWhereExists(fn ($q) => $q->selectRaw('1')->from('nombramientos as n')->join('plazas as p', 'p.id', '=', 'n.plaza_id')
-                        ->whereColumn('n.empleado_id', 'empleados.id')->whereNull('n.deleted_at')
-                        ->where('n.fecha_inicio', '<=', $hasta)->where(fn ($x) => $x->whereNull('n.fecha_fin')->orWhere('n.fecha_fin', '>=', $desde))
-                        ->when($areas !== null, fn ($q) => $q->whereIn('p.departamento_id', $areas)));
+                    ->orWhereExists(Adscripciones::existeEn('empleados.id', $areas, $desde, $hasta));
             })
             ->buscar($buscar);
     }
@@ -273,14 +270,10 @@ class CuadriculaAsistencia
         return $dias;
     }
 
-    /** Área de adscripción de cada persona en el periodo (la del nombramiento más reciente que lo cubre). */
+    /** Área de adscripción de cada persona en el periodo (la más reciente que lo toca). */
     private function adscripcion(array $ids, string $desde, string $hasta): array
     {
-        return DB::table('nombramientos as n')->join('plazas as p', 'p.id', '=', 'n.plaza_id')->join('departamentos as d', 'd.id', '=', 'p.departamento_id')
-            ->whereIn('n.empleado_id', $ids)->whereNull('n.deleted_at')
-            ->where('n.fecha_inicio', '<=', $hasta)->where(fn ($x) => $x->whereNull('n.fecha_fin')->orWhere('n.fecha_fin', '>=', $desde))
-            ->orderBy('n.fecha_inicio')->get(['n.empleado_id', 'd.nombre'])
-            ->mapWithKeys(fn ($r) => [$r->empleado_id => $r->nombre])->all();
+        return app(Adscripciones::class)->nombresDeArea($ids, $desde, $hasta);
     }
 
     /** Conteos de TODO el filtro (no solo de la página). */

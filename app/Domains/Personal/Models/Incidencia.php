@@ -22,7 +22,7 @@ class Incidencia extends Model
     protected $table = 'incidencias';
     protected $guarded = ['id'];
     protected $casts = ['fecha_inicio' => 'date', 'fecha_fin' => 'date', 'dias' => 'decimal:2', 'autorizado_en' => 'datetime',
-        'rechazado_en' => 'datetime', 'registrado_por' => 'integer', 'autorizado_por' => 'integer', 'rechazado_por' => 'integer'];
+        'rechazado_en' => 'datetime', 'datos_origen' => 'array', 'registrado_por' => 'integer', 'autorizado_por' => 'integer', 'rechazado_por' => 'integer'];
 
     public function empleado(): BelongsTo
     {

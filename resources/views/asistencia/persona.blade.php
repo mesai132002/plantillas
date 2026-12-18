@@ -34,7 +34,7 @@
         <div>
             <p class="ui-volver"><a class="ui-enlace" href="{{ $volver }}">← Volver a la cuadrícula</a></p>
             <h1>{{ $empleado->nombre_completo }}</h1>
-            <p class="ui-sub"><span class="ui-mono">{{ $empleado->numero_empleado }}</span>@if($area) · {{ $area }}@endif</p>
+            <p class="ui-sub"><span class="ui-mono">{{ $empleado->matricula }}</span>@if($area) · {{ $area }}@endif</p>
         </div>
     </div>
 

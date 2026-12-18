@@ -136,7 +136,7 @@
                         @endphp
                         <tr @class(['ui-fila-error' => $f->estatus === 'error'])>
                             <td class="ui-mono">{{ $f->numero_fila }}</td>
-                            <td class="ui-mono">{{ $d['numero_empleado'] ?? '' }}</td>
+                            <td class="ui-mono">{{ $d['matricula'] ?? $d['numero_empleado'] ?? '' }}</td>
                             <td>{{ $fecha($d['fecha'] ?? '') }}</td>
                             <td>
                                 @if($c)
