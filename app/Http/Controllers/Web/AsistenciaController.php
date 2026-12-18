@@ -8,6 +8,7 @@ use App\Domains\Asistencia\Services\CalendarioPersona;
 use App\Domains\Asistencia\Services\CierreDiario;
 use App\Domains\Asistencia\Services\CuadriculaAsistencia;
 use App\Domains\Asistencia\Services\JornadaAsistencia;
+use App\Domains\Asistencia\Services\PendientesAsistencia;
 use App\Domains\Asistencia\Services\RegistroAsistencia;
 use App\Domains\Personal\Models\Empleado;
 use DomainException;
@@ -32,8 +33,8 @@ use Illuminate\Support\Facades\DB;
  *   POST   /asistencia/cerrar-dia                   asistencia.cerrar-dia    asistencia.cerrar    cerrar el día de un área (A3c)
  *   POST   /asistencia/reabrir-dia                  asistencia.reabrir-dia   asistencia.reabrir   reabrirlo, con motivo (A3c)
  *   Importar desde un archivo (A3d, 2026-12-16): /asistencia/importar… → Web\ImportacionAsistenciaController.
- *   Horarios (A3f, 2026-12-16): /asistencia/horarios… → Web\HorariosController. Permisos por horas: /asistencia/permisos… →
- *   Web\PermisosHorasController.
+ *   Horarios (A3f, 2026-12-16): /asistencia/horarios… → Web\HorariosController. Permisos y periodos (A6, 2026-12-17; antes
+ *   permisos por horas): /asistencia/permisos… → Web\PermisosController. «Lo que falta» arriba: PendientesAsistencia.
  *
  * Todo lo que escribe pasa por RegistroAsistencia (historial con lo de antes, motivo, RH gana, día cerrado).
  * Comentario de Ivan (2026-12-15): lo que NO se puede (otra área, día de RH, día cerrado) regresa a la pantalla con un aviso del
@@ -46,7 +47,7 @@ class AsistenciaController
     // controlador entre peticiones del mismo proceso (las pruebas, o un servidor que no reinicie por petición); en el constructor
     // esa memoria se quedaba de una petición a la otra y un permiso recién registrado no aparecía en el día.
 
-    public function index(Request $r, CuadriculaAsistencia $cuadricula, CierreDiario $cierres): View|RedirectResponse
+    public function index(Request $r, CuadriculaAsistencia $cuadricula, CierreDiario $cierres, PendientesAsistencia $pendientes): View|RedirectResponse
     {
         $d = $r->validate([
             'periodo' => 'nullable|integer|min:1',
@@ -77,6 +78,7 @@ class AsistenciaController
             'puedeHorarios' => $u->tienePermiso('asistencia.horarios'),
             'puedePermisos' => $u->tienePermiso('asistencia.capturar') || $u->tienePermiso('asistencia.permisos_autorizar'),
             'cierres' => $datos['sin_areas'] ? [] : $cierres->estado($u, $datos['foco']['fecha'], $areaId),
+            'pendientes' => $datos['sin_areas'] ? [] : $pendientes->para($u, $periodo, $areaId),   // «Lo que falta» (A6, 2026-12-17)
             'filtro' => $filtro,
         ]);
     }
@@ -191,8 +193,9 @@ class AsistenciaController
         }
         $u = $r->user();
         $actual = AsistenciaDiaria::where('empleado_id', $empleado->id)->where('fecha', $d['fecha'])->with('codigo')->first();
-        // Las horas solo van con los códigos que cuentan como asistencia (A, C, R); los minutos, solo con «R».
-        $conHoras = (bool) CodigoAsistencia::where('clave', $d['codigo'])->value('cuenta_como_asistencia');
+        // Las horas solo van con los códigos que cuentan como asistencia (A, C, R) y con el Permiso por horas «PEH» (2026-12-17, A6; 2026-12-18 PEH: permiso
+        // por horas); los minutos, solo con «R».
+        $conHoras = (bool) CodigoAsistencia::where('clave', $d['codigo'])->first()?->admiteHoras();
         $esRetardo = $d['codigo'] === 'R';
         $llegada = $conHoras ? ($d['hora_llegada'] ?? null) : null;
         $minutos = $esRetardo && filled($d['minutos_retardo'] ?? null) ? (int) $d['minutos_retardo'] : 0;

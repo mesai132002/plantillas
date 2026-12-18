@@ -5,7 +5,7 @@ use App\Http\Controllers\Web\CuentasController;
 use App\Http\Controllers\Web\HorariosController;
 use App\Http\Controllers\Web\ImportacionAsistenciaController;
 use App\Http\Controllers\Web\MiCuentaController;
-use App\Http\Controllers\Web\PermisosHorasController;
+use App\Http\Controllers\Web\PermisosController;
 use App\Http\Controllers\Web\SesionController;
 use App\Http\Controllers\Web\TableroController;
 use Illuminate\Support\Facades\Route;
@@ -65,12 +65,14 @@ Route::middleware('auth')->group(function () {
         });
     Route::get('/asistencia/horarios', [HorariosController::class, 'index'])->middleware('permiso:asistencia.horarios')->name('asistencia.horarios');
 
-    // Permisos por horas: los registra el área, los autoriza RH (2026-12-16, A3f). Detalle en Web\PermisosHorasController.
-    Route::get('/asistencia/permisos', [PermisosHorasController::class, 'index'])->name('asistencia.permisos');   // revisa permisos adentro
-    Route::prefix('asistencia/permisos')->name('asistencia.permisos')->controller(PermisosHorasController::class)->group(function () {
+    // Permisos y periodos: los registra el área (o RH), los autoriza RH (2026-12-16 A3f por horas; 2026-12-17 A6 día completo,
+    // vacaciones, día económico, incapacidad, comisión). Detalle en Web\PermisosController.
+    Route::get('/asistencia/permisos', [PermisosController::class, 'index'])->name('asistencia.permisos');   // revisa permisos adentro
+    Route::prefix('asistencia/permisos')->name('asistencia.permisos')->controller(PermisosController::class)->group(function () {
         Route::post('/', 'store')->middleware('permiso:asistencia.capturar')->name('.guardar');
         Route::post('/{permiso}/autorizar', 'autorizar')->whereNumber('permiso')->middleware('permiso:asistencia.permisos_autorizar')->name('.autorizar');
         Route::post('/{permiso}/rechazar', 'rechazar')->whereNumber('permiso')->middleware('permiso:asistencia.permisos_autorizar')->name('.rechazar');
+        Route::post('/{permiso}/cambiar', 'cambiar')->whereNumber('permiso')->middleware('permiso:asistencia.permisos_autorizar')->name('.cambiar');
         Route::delete('/{permiso}', 'cancelar')->whereNumber('permiso')->middleware('permiso:asistencia.capturar')->name('.cancelar');
     });
 

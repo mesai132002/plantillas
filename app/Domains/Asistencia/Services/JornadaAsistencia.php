@@ -10,7 +10,7 @@ use App\Domains\Personal\Models\Incidencia;
  */
 class JornadaAsistencia
 {
-    /** @var array<string, list<Incidencia>> "empleado|fecha" => permisos por horas de ese día (todos los estados) */
+    /** @var array<string, list<Incidencia>> "empleado|fecha" => permisos y periodos que cubren ese día (todos los estados; A6) */
     private array $permisos = [];
 
     /** @var array<int, array{0:string,1:string}> empleado_id => [desde, hasta] ya cargados */
@@ -39,10 +39,15 @@ class JornadaAsistencia
                 }
             }
         }
-        Incidencia::porHoras()->whereIn('empleado_id', $ids)->whereBetween('fecha_inicio', [$desde, $hasta])
-            ->orderBy('hora_inicio')->get()
-            ->each(function (Incidencia $p) {
-                $this->permisos[$p->empleado_id.'|'.$p->fecha_inicio->toDateString()][] = $p;
+        // 2026-12-17 (A6): también los de día completo (vacaciones, permiso, incapacidad…), en cada día que cubren.
+        Incidencia::with('tipo')->whereIn('empleado_id', $ids)->entre($desde, $hasta)
+            ->orderBy('fecha_inicio')->orderBy('hora_inicio')->get()
+            ->each(function (Incidencia $p) use ($desde, $hasta) {
+                $inicio = max($p->fecha_inicio->toDateString(), $desde);
+                $fin = min($p->fecha_fin->toDateString(), $hasta);
+                for ($f = \Carbon\CarbonImmutable::parse($inicio); $f->toDateString() <= $fin; $f = $f->addDay()) {
+                    $this->permisos[$p->empleado_id.'|'.$f->toDateString()][] = $p;
+                }
             });
     }
 
@@ -60,7 +65,7 @@ class JornadaAsistencia
         if ($h === null) {
             return null;
         }
-        $autorizados = array_values(array_filter($this->permisosDe($empleadoId, $fecha), fn (Incidencia $p) => $p->estado() === 'autorizado'));
+        $autorizados = array_values(array_filter($this->permisosDe($empleadoId, $fecha), fn (Incidencia $p) => $p->esPorHoras() && $p->estado() === 'autorizado'));
 
         return $this->evaluador->evaluar([
             'entrada' => (string) $h['horario']->entrada, 'salida' => (string) $h['horario']->salida,
@@ -97,7 +102,8 @@ class JornadaAsistencia
             ] : null,
             'evaluacion' => $this->evaluar($empleadoId, $fecha, $llegada, $salida),
             'permisos' => array_map(fn (Incidencia $p) => [
-                'id' => $p->id, 'horas' => $p->horas(), 'folio' => $p->folio, 'motivo' => $p->observaciones,
+                'id' => $p->id, 'horas' => $p->esPorHoras() ? $p->horas() : null, 'folio' => $p->folio, 'motivo' => $p->observaciones,
+                'tipo' => PermisosAsistencia::TIPOS[$p->tipo?->clave] ?? $p->tipo?->nombre, 'cuando' => $p->cuando(),
                 'estado' => $p->estado(), 'estado_tipo' => $estados[$p->estado()][0], 'estado_texto' => $estados[$p->estado()][1],
                 'motivo_rechazo' => $p->motivo_rechazo,
             ], $this->permisosDe($empleadoId, $fecha)),

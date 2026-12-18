@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Domains\Seguridad\Models\EventoBitacora;
+use App\Domains\Seguridad\Models\Rol;
 use App\Models\User;
 use Database\Seeders\CatalogosSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -19,7 +20,19 @@ class CrearUsuarioTest extends TestCase
 
     private const CORREO = 'syn.admin@example.test';
 
-    private const ROLES = ['analista_nomina', 'autorizador', 'consulta', 'contabilidad', 'jefe_area', 'rh', 'superadmin', 'tesoreria'];
+    /** Roles que siempre deben existir; el menú ofrece todos los del catálogo (2026-12-18: se agregó capturista_area). */
+    private const ROLES_BASE = ['analista_nomina', 'autorizador', 'capturista_area', 'consulta', 'contabilidad', 'jefe_area', 'rh', 'superadmin', 'tesoreria'];
+
+    /** Lo que el comando debe ofrecer: el catálogo sembrado, en orden de clave. */
+    private function roles(): array
+    {
+        $roles = Rol::orderBy('clave')->pluck('clave')->all();
+        foreach (self::ROLES_BASE as $clave) {
+            $this->assertContains($clave, $roles, "El catálogo debe traer el rol «{$clave}».");
+        }
+
+        return $roles;
+    }
 
     public function test_crea_la_cuenta_con_su_rol_y_deja_rastro_en_la_bitacora(): void
     {
@@ -30,7 +43,7 @@ class CrearUsuarioTest extends TestCase
             ->expectsQuestion('Correo (será el usuario para entrar)', 'SYN.Admin@example.test')
             ->expectsQuestion('Contraseña (mínimo 12 caracteres; no se ve al escribir)', 'sintetica-larga-123')
             ->expectsQuestion('Repite la contraseña', 'sintetica-larga-123')
-            ->expectsChoice('Rol', 'superadmin', self::ROLES)
+            ->expectsChoice('Rol', 'superadmin', $this->roles())
             ->expectsConfirmation('¿Crear «'.self::CORREO.'» con el rol «superadmin» en la base «plantillas_test»?', 'yes')
             ->assertExitCode(0);
 
@@ -52,7 +65,7 @@ class CrearUsuarioTest extends TestCase
             ->expectsQuestion('Correo (será el usuario para entrar)', self::CORREO)
             ->expectsQuestion('Contraseña (mínimo 12 caracteres; no se ve al escribir)', 'sintetica-larga-123')
             ->expectsQuestion('Repite la contraseña', 'otra-distinta-456')
-            ->expectsChoice('Rol', 'superadmin', self::ROLES)
+            ->expectsChoice('Rol', 'superadmin', $this->roles())
             ->expectsOutput('Las dos contraseñas no coinciden.')
             ->assertExitCode(1);
 

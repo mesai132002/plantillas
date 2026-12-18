@@ -12,6 +12,8 @@
     Si la cuenta no puede (otra área, día de RH, día cerrado, solo consulta), el panel lo dice y no enseña los formularios.
     Jornada (2026-12-16, A3f): el horario que le toca y por qué (ResolutorHorario), si cumplió con la llegada y la salida, lo que
     cubre un permiso autorizado y los permisos por horas del día, con «Registrar permiso por horas» → asistencia/permisos.
+    2026-12-17 (A6): «Permisos y periodos» del día (por horas y de día completo: vacaciones, permiso, incapacidad…), el enlace
+    «+ Registrar permiso o periodo» y, si el día es «PED» o «PEH», el aviso de que no descuenta solo. Horas también con «PEH» (2026-12-18: antes un solo «PE»).
 --}}
 @extends('layouts.app')
 
@@ -24,7 +26,7 @@
     $estados = ['capturado' => ['pendiente', 'Por validar'], 'validado' => ['ok', 'Validado'], 'cerrado' => ['revision', 'Día cerrado']];
     $fuentes = ['area' => 'el área', 'rh' => 'RH', 'reloj' => 'el reloj', 'sistema' => 'el sistema'];
     $j = $dia['jornada'];
-    $conHoras = $codigos->where('cuenta_como_asistencia', true)->pluck('clave')->implode(' ');
+    $conHoras = $codigos->filter->admiteHoras()->pluck('clave')->implode(' ');   // A, C, R y PEH (A6)
 @endphp
 
 @section('contenido')
@@ -77,6 +79,11 @@
                         @if($r['observaciones'])<small>Observaciones: {{ $r['observaciones'] }}</small>@endif
                     </div>
                 </div>
+                @if(in_array($r['clave'], \App\Domains\Asistencia\Models\CodigoAsistencia::PERMISOS, true))
+                    {{-- A6 (Ivan, P3): el Permiso nunca descuenta solo; solo avisa. --}}
+                    <x-ui.aviso titulo="Permiso:">no descuenta por sí solo. RH lo confirma autorizando su permiso; si no procede, lo cambia a
+                        Incapacidad, Vacaciones, Día económico, Comisión o Falta (con motivo).</x-ui.aviso>
+                @endif
             @else
                 <p class="ui-vacio ui-sin-margen">Este día no tiene registro.</p>
             @endif
@@ -109,12 +116,12 @@
                     <p class="ui-vacio ui-sin-margen">Todavía no hay un horario que le aplique. RH lo pone en «Horarios».</p>
                 @endif
 
-                <h4 class="ui-jornada-titulo">Permisos por horas</h4>
+                <h4 class="ui-jornada-titulo">Permisos y periodos</h4>
                 @if($j['permisos'])
                     <ul class="ui-jornada-permisos">
                         @foreach($j['permisos'] as $p)
                             <li>
-                                <b>{{ $p['horas'] }}</b>
+                                <b>{{ $p['tipo'] }}</b> <span class="ui-mono">{{ $p['horas'] ?? $p['cuando'] }}</span>
                                 <x-ui.estatus :tipo="$p['estado_tipo']">{{ $p['estado_texto'] }}</x-ui.estatus>
                                 <small>{{ $p['motivo'] }}@if($p['folio']) · folio {{ $p['folio'] }}@endif @if($p['motivo_rechazo']) · rechazo: {{ $p['motivo_rechazo'] }}@endif</small>
                             </li>
@@ -124,7 +131,7 @@
                     <small class="ui-campo-ayuda">Sin permisos este día.</small>
                 @endif
                 @if($dia['puede_pedir_permiso'])
-                    <a class="ui-enlace ui-jornada-pedir" href="{{ route('asistencia.permisos', ['empleado' => $empleado->id, 'fecha' => $dia['fecha']]) }}">+ Registrar permiso por horas</a>
+                    <a class="ui-enlace ui-jornada-pedir" href="{{ route('asistencia.permisos', ['empleado' => $empleado->id, 'fecha' => $dia['fecha']]) }}">+ Registrar permiso o periodo</a>
                 @endif
             </section>
 

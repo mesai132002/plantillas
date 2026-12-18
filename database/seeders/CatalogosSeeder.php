@@ -32,7 +32,7 @@ class CatalogosSeeder extends Seeder
         'asistencia.reabrir' => 'Reabrir un día cerrado (con motivo)',
         'asistencia.todas_las_areas' => 'Ver y capturar todas las áreas; lo que captura cuenta como RH',
         'asistencia.horarios' => 'Poner y cambiar horarios (general, por tipo de trabajador, área, puesto o persona)',
-        'asistencia.permisos_autorizar' => 'Autorizar o rechazar permisos por horas',
+        'asistencia.permisos_autorizar' => 'Autorizar, rechazar o cambiar permisos y periodos (permisos, vacaciones, incapacidades…)',
         'nomina.crear' => 'Crear la nómina de un periodo',
         'nomina.calcular' => 'Calcular o recalcular (versión nueva) una nómina',
         'nomina.enviar' => 'Enviar una nómina calculada a revisión',
@@ -59,12 +59,16 @@ class CatalogosSeeder extends Seeder
         $roles = [
             'superadmin' => ['Superadministrador', 'Todos los permisos; no autoriza la nómina que él mismo creó o calculó.', $todos],
             // 2026-12-16 (A3f, Ivan): RH pone los horarios y autoriza los permisos por horas que registra el área.
-            'rh' => ['Recursos Humanos', 'Personal, nombramientos y asistencia de todas las áreas; valida y cierra; horarios y permisos por horas.',
+            'rh' => ['Recursos Humanos', 'Personal, nombramientos y asistencia de todas las áreas; valida y cierra; horarios; autoriza permisos y periodos.',
                 ['personal.ver', 'personal.editar', 'asistencia.ver', 'asistencia.capturar', 'asistencia.importar', 'asistencia.validar',
                     'asistencia.cerrar', 'asistencia.reabrir', 'asistencia.todas_las_areas', 'asistencia.horarios', 'asistencia.permisos_autorizar']],
             // 2026-12-16 (Ivan): el jefe también cierra y reabre (con motivo) el día de SUS áreas.
             'jefe_area' => ['Jefe de área', 'Captura, corrige, valida, cierra y reabre la asistencia de sus áreas (usuario_departamento); queda quién lo hizo.',
                 ['asistencia.ver', 'asistencia.capturar', 'asistencia.importar', 'asistencia.validar', 'asistencia.cerrar', 'asistencia.reabrir']],
+            // 2026-12-17 (A6, Ivan, P10): como en el sistema de RH. Captura, importa y registra permisos de SUS áreas
+            // (usuario_departamento); no valida ni cierra: eso lo hacen el jefe o RH.
+            'capturista_area' => ['Capturista de área', 'Captura e importa la asistencia y registra permisos de sus áreas; no valida ni cierra.',
+                ['asistencia.ver', 'asistencia.capturar', 'asistencia.importar']],
             'analista_nomina' => ['Nómina', 'Crea, calcula y envía la nómina.',
                 ['personal.ver', 'asistencia.ver', 'asistencia.todas_las_areas', 'nomina.crear', 'nomina.calcular', 'nomina.enviar']],
             'autorizador' => ['Autorizador institucional', 'Autoriza y cierra la nómina que preparó otra persona.',
@@ -78,7 +82,10 @@ class CatalogosSeeder extends Seeder
             $rol->permisos()->sync(Permiso::whereIn('clave', $permisos)->pluck('id'));
         }
 
-        // Los 11 códigos del sistema de asistencia actual. Nada descuenta mientras el registro no esté VALIDADO.
+        // Los 11 códigos del sistema de asistencia de RH (mismo número y letra que su Excel) + los permisos (A6, pedido de Alejandro;
+        // Ivan: «P» sigue siendo Pendiente, como en RH): el 12 «PED» de día completo y el 13 «PEH» por horas (2026-12-18: el 12 se
+        // llamaba «PE»; va por número, así que se renombra solo y sus días lo siguen). Nada descuenta mientras el registro no esté
+        // VALIDADO, y un Permiso no descuenta nunca por sí solo: si no procede, RH lo cambia (I, V, DE, C o F).
         $codigos = [
             [1, 'A', 'Asistió', 'Jornada acreditada', 'ok', true, false, false, false],
             [2, 'F', 'Falta', 'Revisión de RH', 'alerta', false, true, false, false],
@@ -91,6 +98,8 @@ class CatalogosSeeder extends Seeder
             [9, 'V', 'Vacaciones', 'Validar autorización', 'dorado', false, false, false, true],
             [10, 'R', 'Retardo', 'Aplicar regla autorizada', 'dorado', true, false, true, false],
             [11, 'DE', 'Día económico', 'Validar autorización', 'dorado', false, false, false, true],
+            [12, 'PED', 'Permiso de día completo', 'Aviso al área y a RH; RH lo confirma o lo cambia (I, V, DE, C o F)', 'vino', false, false, false, false],
+            [13, 'PEH', 'Permiso por horas', 'Llegó tarde o salió antes con aviso; RH lo confirma (la jornada se sigue revisando)', 'vino', false, false, false, false],
         ];
         foreach ($codigos as [$numero, $clave, $nombre, $tratamiento, $color, $asiste, $descuenta, $retardo, $documento]) {
             CodigoAsistencia::updateOrCreate(['numero' => $numero], ['clave' => $clave, 'nombre' => $nombre, 'tratamiento' => $tratamiento,
@@ -122,7 +131,10 @@ class CatalogosSeeder extends Seeder
             ['VACACIONES', 'Vacaciones', 'V', true, false],
             ['COMISION', 'Comisión', 'C', true, false],
             ['DIA_ECONOMICO', 'Día económico', 'DE', true, false],
-            ['PERMISO_HORAS', 'Permiso por horas (llegar tarde o salir antes)', null, true, false],   // 2026-12-16 (A3f): no cambia el código del día
+            // A6: los permisos ponen su letra en el día (Ivan, P2: también el de horas) y nunca descuentan solos (P3). 2026-12-18:
+            // «PED» el de día completo y «PEH» el de horas (antes los dos «PE»).
+            ['PERMISO', 'Permiso (día completo)', 'PED', true, false],
+            ['PERMISO_HORAS', 'Permiso por horas (llegar tarde o salir antes)', 'PEH', true, false],
         ] as [$clave, $nombre, $c, $goce, $afecta]) {
             TipoIncidencia::updateOrCreate(['clave' => $clave], ['nombre' => $nombre, 'codigo_asistencia_id' => $codigo($c),
                 'con_goce_sueldo' => $goce, 'afecta_pago' => $afecta]);

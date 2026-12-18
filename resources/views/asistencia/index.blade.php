@@ -14,6 +14,7 @@
     Arriba a la derecha (A3d, 2026-12-16): «Importar archivo» → asistencia/importar (con el permiso asistencia.importar).
     (A3f, 2026-12-16): «Permisos por horas» → asistencia/permisos y «Horarios» → asistencia/horarios (RH). En la cuadrícula, un
     punto en la celda = jornada por revisar (llegó tarde o salió antes sin permiso autorizado).
+    (A6, 2026-12-17): el botón es «Permisos y periodos», y arriba del día en foco va «Lo que falta» (x-ui.pendientes, $pendientes).
 --}}
 @extends('layouts.app')
 
@@ -33,7 +34,7 @@
         </div>
         <div class="ui-acciones-cabeza">
             @if($puedePermisos)
-                <x-ui.boton tipo="borde" :href="route('asistencia.permisos')" icono="◔">Permisos por horas</x-ui.boton>
+                <x-ui.boton tipo="borde" :href="route('asistencia.permisos')" icono="◔">Permisos y periodos</x-ui.boton>
             @endif
             @if($puedeHorarios)
                 <x-ui.boton tipo="borde" :href="route('asistencia.horarios')" icono="◷">Horarios</x-ui.boton>
@@ -61,6 +62,9 @@
             tu cuenta todavía no atiende ningún área. Pide al administrador que te las asigne en «Cuentas y roles».
         </x-ui.aviso>
     @else
+        {{-- 1b. Lo que falta (A6, 2026-12-17): qué falta en el periodo, por qué y a dónde ir (PendientesAsistencia) --}}
+        <x-ui.pendientes :avisos="$pendientes" />
+
         {{-- 2. Día en foco --}}
         <section class="ui-foco" aria-label="Día en foco">
             <div class="ui-foco-dia">

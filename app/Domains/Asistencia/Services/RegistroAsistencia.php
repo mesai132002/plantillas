@@ -33,7 +33,7 @@ class RegistroAsistencia
      *
      * @param  array{codigo:string|int, fuente:string, departamento_id?:?int, hora_llegada?:?string, hora_salida?:?string, minutos_retardo?:int,
      *               es_automatico?:bool, observaciones?:?string, clave_origen?:?string, lote_id?:?int, datos_origen?:?array}  $datos
-     *               codigo: clave (A, F, B…) o número (1-11). fuente: area | rh | reloj | sistema.
+     *               codigo: clave (A, F, B…) o número (1-13; el 12 «PED» y el 13 «PEH» son los permisos, A6). fuente: area | rh | reloj | sistema.
      * @return array{resultado:string, registro:?AsistenciaDiaria}  resultado: creado | corregido | reemplazado_rh | rechazado_rh | duplicado
      */
     public function guardar(Empleado $empleado, string $fecha, array $datos, ?User $usuario, ?string $motivo = null): array

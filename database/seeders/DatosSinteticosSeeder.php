@@ -7,6 +7,7 @@ use App\Domains\Asistencia\Models\Checada;
 use App\Domains\Asistencia\Models\DiaFestivo;
 use App\Domains\Asistencia\Models\Horario;
 use App\Domains\Asistencia\Services\ClasificadorAsistencia;
+use App\Domains\Asistencia\Services\PermisosAsistencia;
 use App\Domains\Asistencia\Services\ResolutorHorario;
 use App\Domains\Asistencia\Services\RegistroAsistencia;
 use App\Domains\Nomina\Models\ConceptoNomina;
@@ -40,6 +41,8 @@ use Illuminate\Support\Facades\DB;
  * 2026-12-16 (A3f): capas de horario (ÁREA DEMO C 08:00-15:00; SYN-0007 10:00-17:00), hora de salida en cada día, algunas salidas
  * antes de hora y dos permisos por horas (SYN-0003 el 17, autorizado; SYN-0012 el 18, por autorizar). Las horas de salida y las
  * salidas antes solo salen en una base recién hecha (migrate:fresh --seed); capas y permisos se agregan también al volver a correrlo.
+ * 2026-12-17 (A6): cuenta capturista.demo (rol «Capturista de área», ÁREA DEMO A), un Permiso de día completo de SYN-0008 el 29
+ * (por autorizar) y vacaciones apartadas de SYN-0010 del 4 al 8 de enero de 2027 (autorizadas). Solo en una base recién hecha.
  */
 class DatosSinteticosSeeder extends Seeder
 {
@@ -63,6 +66,8 @@ class DatosSinteticosSeeder extends Seeder
         $jefe = $usuario('jefe.demo@example.test', 'JEFE DE AREA DEMO', 'jefe_area');
         $usuario('nomina.demo@example.test', 'NOMINA DEMO', 'analista_nomina');
         $usuario('autoriza.demo@example.test', 'AUTORIZADOR DEMO', 'autorizador');
+        $capturista = Rol::where('clave', 'capturista_area')->exists()   // 2026-12-17 (A6): si ya corrió el CatalogosSeeder nuevo
+            ? $usuario('capturista.demo@example.test', 'CAPTURISTA DEMO', 'capturista_area') : null;
 
         $dependencia = Dependencia::firstOrCreate(['clave' => 'DEMO'], ['nombre' => 'DEPENDENCIA DEMO (SINTETICA)']);
         $areas = [];
@@ -71,6 +76,7 @@ class DatosSinteticosSeeder extends Seeder
                 ['nombre' => "ÁREA DEMO {$l}", 'responsable' => 'JEFATURA DEMO']);
         }
         $jefe->departamentos()->syncWithoutDetaching([$areas[0]->id => ['puede_capturar' => true]]);
+        $capturista?->departamentos()->syncWithoutDetaching([$areas[0]->id => ['puede_capturar' => true]]);
         $puesto = Puesto::firstOrCreate(['clave' => 'DEMO-AUX'], ['nombre' => 'AUXILIAR DEMO']);
         $nivel = NivelSalarial::firstOrCreate(['clave' => 'DEMO-N1', 'vigente_desde' => '2026-01-01'],
             ['descripcion' => 'NIVEL DEMO', 'sueldo_mensual' => '15000.00', 'fundamento' => 'SINTÉTICO']);
@@ -170,6 +176,14 @@ class DatosSinteticosSeeder extends Seeder
                     $registro->validar($r['registro'], $rh);   // la primera semana ya revisada por RH
                 }
             }
+        }
+
+        // 2026-12-17 (A6): un Permiso de día completo que registra el jefe (queda por autorizar y pone «PED» el 29) y vacaciones
+        // que RH aparta en enero (días futuros, ya autorizadas). Por el servicio, como en la pantalla.
+        if (TipoIncidencia::where('clave', 'PERMISO')->exists()) {
+            $permisos = app(PermisosAsistencia::class);
+            $permisos->registrar($jefe, $empleados[8][0], 'PERMISO', '2026-12-29', '2026-12-29', null, null, null, 'Trámite personal (DEMO)');
+            $permisos->registrar($rh, $empleados[10][0], 'VACACIONES', '2027-01-04', '2027-01-08', null, null, 'SYN-VAC-0002', 'Primer periodo vacacional (DEMO)');
         }
     }
 }

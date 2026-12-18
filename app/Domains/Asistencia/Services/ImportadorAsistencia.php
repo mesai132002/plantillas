@@ -25,7 +25,7 @@ use Illuminate\Support\Facades\DB;
  * La misma fila no entra dos veces (clave_origen) y el mismo archivo tampoco (hash_archivo), salvo que su lote anterior se haya
  * rechazado o descartado (entonces se puede volver a subir, ya corregido).
  *
- * Fila (JSON o un renglón ya leído por LectorArchivoAsistencia), SIN nombres: numero_empleado, fecha (AAAA-MM-DD), codigo (1-11 o
+ * Fila (JSON o un renglón ya leído por LectorArchivoAsistencia), SIN nombres: numero_empleado, fecha (AAAA-MM-DD), codigo (1-13 o
  * A, F, B…), departamento_id (opcional: si falta, el área de su nombramiento), hora_llegada y hora_salida (HH:MM o HH:MM:SS), minutos_retardo,
  * observaciones, clave_origen (opcional; si falta se calcula). «_fila» (opcional) = su renglón en el archivo, para mostrarlo.
  * Quien importa como «area» solo puede traer filas de sus áreas (usuario_departamento, con permiso de capturar).

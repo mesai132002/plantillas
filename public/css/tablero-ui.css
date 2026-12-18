@@ -11,6 +11,7 @@
  *  §19 Asistencia (2026-12-14): x-ui.codigo, x-ui.cuadricula, x-ui.seleccion, resumen por código
  *  §20 Asistencia A3b (2026-12-15): día en foco, plegable, página de una persona (calendario, día, historial), aviso ámbar
  *  §21 Asistencia A3c (2026-12-15): cierre del día por área
+ *  §22 A3d importar · §23 A3f jornada, horarios, permisos por horas · §24 A6 (2026-12-17): «Lo que falta», permisos y periodos
  */
 
 /* §1 Variables. Colores del diseño original; cambiar aquí cambia todo. */
@@ -645,4 +646,26 @@ a.ui-calendario-dia:hover { border-color: var(--ui-arena); }
     .ui-acciones-cabeza .ui-btn { flex: 1 1 auto; justify-content: center; }
     .ui-cadena li { grid-template-columns: 1fr; gap: 2px; }
     .ui-horario-acciones .ui-btn, .ui-permiso-acciones .ui-btn { width: 100%; justify-content: center; }
+}
+
+/* §24 Asistencia A6 (2026-12-17): «Lo que falta» (x-ui.pendientes) y «Permisos y periodos» (asistencia/permisos) */
+.ui-pendientes { margin: 0 0 14px; padding: 12px 14px; border: 1px solid #efdfae; border-left: 4px solid var(--ui-dorado); border-radius: 12px; background: #fffdf6; }
+.ui-pendientes-titulo { margin: 0 0 8px; font-size: 13px; color: var(--ui-tinta, #30252B); }
+.ui-pendientes-titulo small { color: var(--ui-gris); font-weight: 700; }
+.ui-pendientes ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ui-pendientes li { display: flex; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 8px 0; border-top: 1px solid #f3ead2; }
+.ui-pendientes li:first-child { border-top: 0; padding-top: 0; }
+.ui-pendientes li small { display: block; margin-top: 4px; color: var(--ui-gris); font-size: 11px; max-width: 72ch; }
+.ui-pendientes li .ui-btn { flex: none; }
+.ui-pendientes-al-dia { margin: 0; font-size: 12px; color: var(--ui-gris); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ui-pendientes:has(.ui-pendientes-al-dia) { border-color: #cfe2d5; border-left-color: #2f5a43; background: #f7fbf8; padding: 8px 14px; }
+.ui-tipos-permiso label b { display: flex; align-items: center; gap: 6px; }
+.ui-tipos-permiso .ui-codigo { flex: none; }
+@media (max-width: 720px) {
+    .ui-pendientes li { flex-direction: column; align-items: stretch; }
+    .ui-pendientes li .ui-btn { justify-content: center; }
+    .ui-tipos-permiso { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 400px) {
+    .ui-tipos-permiso { grid-template-columns: 1fr; }
 }
