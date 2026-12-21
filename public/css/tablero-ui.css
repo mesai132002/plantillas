@@ -12,6 +12,7 @@
  *  §20 Asistencia A3b (2026-12-15): día en foco, plegable, página de una persona (calendario, día, historial), aviso ámbar
  *  §21 Asistencia A3c (2026-12-15): cierre del día por área
  *  §22 A3d importar · §23 A3f jornada, horarios, permisos por horas · §24 A6 (2026-12-17): «Lo que falta», permisos y periodos
+ *  §25 A7b (2026-12-18): ficha de la persona, contraseña temporal
  */
 
 /* §1 Variables. Colores del diseño original; cambiar aquí cambia todo. */
@@ -668,4 +669,20 @@ a.ui-calendario-dia:hover { border-color: var(--ui-arena); }
 }
 @media (max-width: 400px) {
     .ui-tipos-permiso { grid-template-columns: 1fr; }
+}
+
+/* §25 A7b (2026-12-18): ficha de la persona (personal/ficha) y contraseña temporal (cuentas/temporal) */
+.ui-ficha-horario { margin: 0 0 10px; font-size: 13px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.ui-capas-ficha { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.ui-capas-ficha li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 9px; background: #faf8f5; font-size: 12px; }
+.ui-capas-ficha li span { font-weight: 800; min-width: 13em; }
+.ui-capas-ficha li small { color: var(--ui-gris); }
+.ui-capas-ficha .ui-capa-gana { background: #eaf2ec; }
+.ui-capas-ficha .ui-capa-vacia { opacity: .6; }
+.ui-clave-temporal { font-size: 24px; letter-spacing: 2px; color: var(--ui-vino); }
+@media (max-width: 720px) {
+    .ui-capas-ficha li span { min-width: 0; width: 100%; }
+}
+@media print {
+    .ui-menu, .ui-encabezado, .ui-acciones-cabeza, .ui-volver, .ui-btn, nav { display: none !important; }
 }

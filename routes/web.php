@@ -2,8 +2,10 @@
 use App\Http\Controllers\Web\AdministracionController;
 use App\Http\Controllers\Web\AsistenciaController;
 use App\Http\Controllers\Web\CuentasController;
+use App\Http\Controllers\Web\FichaController;
 use App\Http\Controllers\Web\HorariosController;
 use App\Http\Controllers\Web\ImportacionAsistenciaController;
+use App\Http\Controllers\Web\ImportacionRhController;
 use App\Http\Controllers\Web\MiCuentaController;
 use App\Http\Controllers\Web\PermisosController;
 use App\Http\Controllers\Web\SesionController;
@@ -53,6 +55,19 @@ Route::middleware('auth')->group(function () {
         });
     Route::get('/asistencia/importar', [ImportacionAsistenciaController::class, 'index'])->middleware('permiso:asistencia.importar')
         ->name('asistencia.importar');
+    // El Excel de RH desde la misma página (2026-12-21, A8b): actualizar el personal o las asistencias. Solo RH; detalle en Web\ImportacionRhController.
+    Route::prefix('asistencia/importar/rh')->name('asistencia.importar.rh')->middleware('permiso:asistencia.importar')
+        ->controller(ImportacionRhController::class)->group(function () {
+            Route::post('/partes', 'partes')->name('.partes');
+            Route::post('/personal', 'personalSubir')->name('.personal.subir');
+            Route::get('/personal/{lote}', 'personal')->whereNumber('lote')->name('.personal');
+            Route::post('/personal/{lote}/aplicar', 'personalAplicar')->whereNumber('lote')->name('.personal.aplicar');
+            Route::post('/personal/{lote}/descartar', 'personalDescartar')->whereNumber('lote')->name('.personal.descartar');
+            Route::post('/asistencias', 'asistenciasSubir')->name('.asistencias.subir');
+            Route::get('/asistencias/{subida}', 'asistencias')->where('subida', '[a-f0-9]{32}')->name('.asistencias');
+            Route::post('/asistencias/{subida}/aplicar', 'asistenciasAplicar')->where('subida', '[a-f0-9]{32}')->name('.asistencias.aplicar');
+            Route::post('/asistencias/{subida}/descartar', 'asistenciasDescartar')->where('subida', '[a-f0-9]{32}')->name('.asistencias.descartar');
+        });
 
     // Horarios por capas, para RH (2026-12-16, A3f). Detalle en Web\HorariosController.
     Route::prefix('asistencia/horarios')->name('asistencia.horarios')->middleware('permiso:asistencia.horarios')
@@ -76,6 +91,12 @@ Route::middleware('auth')->group(function () {
         Route::delete('/{permiso}', 'cancelar')->whereNumber('permiso')->middleware('permiso:asistencia.capturar')->name('.cancelar');
     });
 
+    // Ficha de la persona y su cuenta de trabajador (2026-12-18, A7b). Detalle en Web\FichaController.
+    Route::get('/personal', [FichaController::class, 'buscar'])->middleware('permiso:asistencia.ver')->name('personal');
+    Route::get('/personal/{empleado}', [FichaController::class, 'ficha'])->whereNumber('empleado')->middleware('permiso:asistencia.ver')->name('personal.ficha');
+    Route::post('/personal/{empleado}/cuenta', [FichaController::class, 'cuenta'])->whereNumber('empleado')
+        ->middleware('permiso:usuarios.contrasena_temporal')->name('personal.cuenta');
+
     // Panel de administración: el controlador revisa «parametros.gestionar» o «usuarios.gestionar».
     Route::get('/administracion', [AdministracionController::class, 'index'])->name('administracion');
     Route::put('/administracion/datos-reales', [AdministracionController::class, 'datosReales'])
@@ -90,5 +111,6 @@ Route::middleware('auth')->group(function () {
             Route::get('/{usuario}/editar', 'edit')->whereNumber('usuario')->name('edit');
             Route::put('/{usuario}', 'update')->whereNumber('usuario')->name('update');
             Route::put('/{usuario}/contrasena', 'contrasena')->whereNumber('usuario')->name('contrasena');
+            Route::post('/{usuario}/temporal', 'temporal')->whereNumber('usuario')->name('temporal');   // 2026-12-18, A7b
         });
 });

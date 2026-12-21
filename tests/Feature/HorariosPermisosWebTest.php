@@ -196,21 +196,31 @@ class HorariosPermisosWebTest extends TestCase
         }
         $lector->close();
         $this->assertSame(['Capturas', 'Instrucciones', 'Códigos', 'Listas'], array_keys($hojas));
+        // 2026-12-21 (A8b): las 12 columnas de la hoja Capturas del Excel de RH; NOMBRE, AREA, CODIGO y ESTATUS con fórmulas.
+        $this->assertSame(['FECHA', 'MATRICULA', 'NOMBRE', 'AREA', 'CODIGO', 'CLAVE', 'ESTATUS', 'HORA_LLEGADA', 'OBSERVACIONES',
+            'CAPTURADO_POR', 'AREA_CAPTURA', 'GUARDADO'], PlantillaAsistencia::ENCABEZADOS);
         $this->assertSame(PlantillaAsistencia::ENCABEZADOS, $hojas['Capturas'][0]);
-        $this->assertContains('SYN-900 · PERSONA SINTETICA', array_column($hojas['Listas'], 0), 'La lista trae a las personas de sus áreas.');
-        $this->assertContains('A · Asistió', array_column($hojas['Listas'], 1));
+        $this->assertCount(PlantillaAsistencia::FILAS + 1, $hojas['Capturas']);
+        $this->assertStringStartsWith('=IF($B2=""', $hojas['Capturas'][1][2], 'NOMBRE sale de la matrícula.');
+        $listas = array_slice($hojas['Listas'], 1);
+        $this->assertContains(['SYN-900', 'PERSONA SINTETICA', 'AREA SINTETICA A'], array_map(fn ($f) => array_slice($f, 0, 3), $listas),
+            'La lista trae a las personas de sus áreas, con nombre y área.');
+        $this->assertContains(['A', 1, 'Asistió'], array_map(fn ($f) => array_slice($f, 4, 3), $listas));
+        $this->assertContains('AREA SINTETICA A', array_column($listas, 8));
 
         $csv = $this->actingAs($rh)->get('/asistencia/importar/plantilla?formato=csv')->assertOk()->assertDownload('plantilla-asistencia.csv');
         $this->assertStringContainsString('hora_salida', $csv->streamedContent());
 
-        // Llenada con valores de las listas («SYN-900 · nombre», «A · Asistió») y con hora de salida.
-        $archivo = $this->xlsx([PlantillaAsistencia::ENCABEZADOS, ['SYN-900 · PERSONA SINTETICA', '17/12/2026', 'A · Asistió', '09:00', '15:30', '', 'Prueba']]);
+        // Llenada como la deja Excel: CODIGO/NOMBRE/AREA/ESTATUS con su resultado, y una columna HORA_SALIDA agregada al final.
+        $archivo = $this->xlsx([[...PlantillaAsistencia::ENCABEZADOS, 'HORA_SALIDA'],
+            ['17/12/2026', 'SYN-900', 'PERSONA SINTETICA', 'AREA SINTETICA A', '10', 'R', 'Retardo', '09:20', 'Prueba', '', '', '', '15:30']]);
         $this->actingAs($rh)->post('/asistencia/importar', ['archivo' => $archivo])->assertSessionHas('estado');
+        $this->assertStringNotContainsString('no se usan', (string) session('estado'), 'NOMBRE, AREA, ESTATUS… no se reportan como columnas ignoradas.');
         $lote = LoteAsistencia::firstOrFail();
         $this->assertSame('validado', $lote->estatus);
         $this->actingAs($rh)->post(route('asistencia.importar.aplicar', $lote))->assertSessionHas('estado');
         $r = AsistenciaDiaria::with('codigo')->where('empleado_id', Empleado::where('matricula', 'SYN-900')->value('id'))->firstOrFail();
-        $this->assertSame(['A', '09:00', '15:30'], [$r->codigo->clave, substr($r->hora_llegada, 0, 5), substr($r->hora_salida, 0, 5)]);
+        $this->assertSame(['R', '09:20', '15:30'], [$r->codigo->clave, substr($r->hora_llegada, 0, 5), substr($r->hora_salida, 0, 5)]);
     }
 
     /** Dos áreas y dos personas sintéticas. */

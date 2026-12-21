@@ -3,6 +3,7 @@
 namespace App\Domains\Asistencia\Services;
 
 use App\Domains\Asistencia\Models\CodigoAsistencia;
+use App\Domains\Organizacion\Models\Departamento;
 use App\Domains\Personal\Models\Empleado;
 use App\Domains\Personal\Services\Adscripciones;
 use App\Models\User;
@@ -19,22 +20,26 @@ use OpenSpout\Writer\XLSX\Validation\CellReference;
 use OpenSpout\Writer\XLSX\Validation\ErrorStyle;
 use OpenSpout\Writer\XLSX\Validation\Rules\DateValidationRule;
 use OpenSpout\Writer\XLSX\Validation\Rules\ListValidationRule;
-use OpenSpout\Writer\XLSX\Validation\Rules\WholeNumberValidationRule;
 use OpenSpout\Writer\XLSX\Validation\ValidationDisplay;
 use OpenSpout\Writer\XLSX\Validation\ValidationOperator;
 use OpenSpout\Writer\XLSX\Writer;
 
 /**
- * La plantilla de Excel para importar asistencia (2026-12-16, A3f; Ivan pidió listas desplegables y estilo en vez de un CSV «plano»).
+ * La plantilla de Excel para registrar asistencia (2026-12-16, A3f; Ivan pidió listas desplegables y estilo en vez de un CSV «plano»).
+ * 2026-12-21 (A8b, Ivan: «un xlsx con las columnas del Excel de RH para que solo registren asistencia y lo carguen»): la hoja
+ * «Capturas» tiene las MISMAS 12 columnas y el mismo orden que la hoja Capturas del Excel de RH (ENCABEZADOS). Se llenan FECHA,
+ * MATRICULA, CLAVE, HORA_LLEGADA (solo «R»), OBSERVACIONES y, si captura un área, AREA_CAPTURA. NOMBRE, AREA, CODIGO y ESTATUS
+ * salen solas con fórmulas (de la matrícula y de la clave); CAPTURADO_POR y GUARDADO las pone el sistema (se dejan vacías).
  *
  * Hojas:
- *   Capturas       la que se llena y se sube. Encabezado guinda fijo; listas desplegables de persona (las de tus áreas), código y
- *                  horas (cada 15 min, se puede escribir otra); fecha y minutos con revisión; ayuda al entrar a cada columna.
+ *   Capturas       la que se llena y se sube. Encabezado guinda fijo; listas de matrícula (las personas de tus áreas), clave,
+ *                  hora y área de captura; fecha con revisión; ayuda al entrar a cada columna; las columnas automáticas en gris.
  *   Instrucciones  cómo llenarla, con un ejemplo.
- *   Códigos        los códigos con su nombre y tratamiento.
- *   Listas         (oculta) lo que alimenta las listas.
- * Al subirla, LectorArchivoAsistencia lee SOLO los valores de «Capturas» (de «SYN-0001 · nombre» y «A · Asistió» toma lo de antes
- * del « · »): los colores, las listas y las otras hojas no importan.
+ *   Códigos        número, clave, nombre y tratamiento de cada código.
+ *   Listas         (oculta) lo que alimenta las listas y las fórmulas: A matrícula, B nombre, C área; E clave, F número, G nombre;
+ *                  I áreas; J horas.
+ * Se sube en Asistencia → Importar (cualquier cuenta que importa, o RH con «Actualizar las asistencias»). Al subirla se leen los
+ * valores (de una fórmula, su resultado): LectorArchivoAsistencia y LibroExcelRh entienden estas columnas.
  */
 class PlantillaAsistencia
 {
@@ -42,20 +47,22 @@ class PlantillaAsistencia
 
     private const VINO = '5C113C';
 
-    public const ENCABEZADOS = ['Matrícula', 'Fecha', 'Código', 'Hora de llegada', 'Hora de salida', 'Minutos de retardo', 'Observaciones'];
+    public const ENCABEZADOS = ['FECHA', 'MATRICULA', 'NOMBRE', 'AREA', 'CODIGO', 'CLAVE', 'ESTATUS', 'HORA_LLEGADA', 'OBSERVACIONES',
+        'CAPTURADO_POR', 'AREA_CAPTURA', 'GUARDADO'];
 
     /** Escribe la plantilla en un archivo temporal y regresa su ruta. */
     public function xlsx(User $u): string
     {
         return $this->escribir($this->personas($u), CodigoAsistencia::where('activo', true)->orderBy('numero')->get()
-            ->map(fn (CodigoAsistencia $c) => [$c->clave, $c->nombre, $c->tratamiento])->all());
+            ->map(fn (CodigoAsistencia $c) => [$c->clave, $c->nombre, $c->tratamiento, $c->numero])->all(), $this->areas($u));
     }
 
     /**
-     * @param  list<string>  $personas  «número · nombre»
-     * @param  list<array{0:string,1:string,2:?string}>  $codigos  [clave, nombre, tratamiento]
+     * @param  list<array{0:string,1:string,2:string}>  $personas  [matrícula, nombre, área de hoy]
+     * @param  list<array{0:string,1:string,2:?string,3:int}>  $codigos  [clave, nombre, tratamiento, número]
+     * @param  list<string>  $areas  nombres de las áreas (para AREA_CAPTURA)
      */
-    public function escribir(array $personas, array $codigos): string
+    public function escribir(array $personas, array $codigos, array $areas = []): string
     {
         $horas = [];
         for ($m = 5 * 60; $m < 24 * 60; $m += 15) {
@@ -67,23 +74,23 @@ class PlantillaAsistencia
         $ayuda = fn (string $titulo, string $texto, string $error, ErrorStyle $estilo = ErrorStyle::Stop) => new ValidationDisplay(
             allowBlank: true, showInputMessage: true, showErrorMessage: true, errorStyle: $estilo,
             promptTitle: $titulo, prompt: $texto, errorTitle: 'Revisa el dato', error: $error);
-        if ($personas !== []) {
-            $opciones->addValidation(0, 2, 0, $ultima, new ListValidationRule(new CellReference(0, 2, 0, count($personas) + 1, true, 'Listas')),
-                $ayuda('Persona', 'Elige de la lista (solo las de tus áreas) o escribe la matrícula.',
-                    'Esa persona no está en la lista de tus áreas.'));
-        }
-        $opciones->addValidation(1, 2, 1, $ultima, new DateValidationRule(ValidationOperator::Between,
+        $opciones->addValidation(0, 2, 0, $ultima, new DateValidationRule(ValidationOperator::Between,
             new DateTimeImmutable('2020-01-01'), new DateTimeImmutable('2040-12-31')),
-            $ayuda('Fecha', 'El día, como 16/12/2026.', 'Escribe una fecha válida, como 16/12/2026.'));
-        $opciones->addValidation(2, 2, 2, $ultima, new ListValidationRule(new CellReference(1, 2, 1, count($codigos) + 1, true, 'Listas')),
-            $ayuda('Código', 'Elige el código del día (la hoja «Códigos» explica cada uno).', 'Elige un código de la lista.'));
-        foreach ([3 => 'llegada', 4 => 'salida'] as $columna => $cual) {
-            $opciones->addValidation($columna, 2, $columna, $ultima, new ListValidationRule(new CellReference(2, 2, 2, count($horas) + 1, true, 'Listas')),
-                $ayuda("Hora de {$cual}", 'Elige de la lista o escribe la hora, como 08:05 (formato de 24 horas).',
-                    'No está en la lista: si es una hora válida (HH:MM), acéptala.', ErrorStyle::Information));
+            $ayuda('FECHA', 'El día, como 16/12/2026.', 'Escribe una fecha válida, como 16/12/2026.'));
+        if ($personas !== []) {
+            $opciones->addValidation(1, 2, 1, $ultima, new ListValidationRule(new CellReference(0, 2, 0, count($personas) + 1, true, 'Listas')),
+                $ayuda('MATRICULA', 'Elige de la lista (las personas de tus áreas) o escribe la matrícula. NOMBRE y AREA se llenan solos.',
+                    'Esa matrícula no está en la lista de tus áreas.', ErrorStyle::Warning));
         }
-        $opciones->addValidation(5, 2, 5, $ultima, new WholeNumberValidationRule(ValidationOperator::Between, 0, 1440),
-            $ayuda('Minutos de retardo', 'Solo para «R»: los minutos tarde (número entero).', 'Escribe un número entero de 0 a 1440.'));
+        $opciones->addValidation(5, 2, 5, $ultima, new ListValidationRule(new CellReference(4, 2, 4, count($codigos) + 1, true, 'Listas')),
+            $ayuda('CLAVE', 'La letra del código (A, F, R…; la hoja «Códigos» explica cada uno). CODIGO y ESTATUS se llenan solos.', 'Elige una clave de la lista.'));
+        $opciones->addValidation(7, 2, 7, $ultima, new ListValidationRule(new CellReference(9, 2, 9, count($horas) + 1, true, 'Listas')),
+            $ayuda('HORA_LLEGADA', 'Solo para «R»: la hora en que llegó, como 09:20 (24 horas).',
+                'No está en la lista: si es una hora válida (HH:MM), acéptala.', ErrorStyle::Information));
+        if ($areas !== []) {
+            $opciones->addValidation(10, 2, 10, $ultima, new ListValidationRule(new CellReference(8, 2, 8, count($areas) + 1, true, 'Listas')),
+                $ayuda('AREA_CAPTURA', 'Vacía si captura RH. Si captura un área, el nombre de esa área.', 'Elige un área de la lista.'));
+        }
 
         $ruta = tempnam(sys_get_temp_dir(), 'plantilla').'.xlsx';
         $escritor = new Writer($opciones);
@@ -94,61 +101,69 @@ class PlantillaAsistencia
             cellVerticalAlignment: CellVerticalAlignment::CENTER, shouldWrapText: true);
         $subtitulo = new Style(fontBold: true, fontColor: self::VINO, fontSize: 13);
         $suave = new Style(fontColor: '6F6468', shouldWrapText: true);
+        $automatica = new Style(fontColor: '6F6468', backgroundColor: 'F3EFF1');
 
-        // 1. Capturas
+        // 1. Capturas: encabezado y 500 renglones con las fórmulas de las columnas automáticas
         $hoja = $escritor->getCurrentSheet();
         $hoja->setName('Capturas');
         $hoja->setSheetView(new SheetView(freezeRow: 2));
-        foreach ([1 => 34, 2 => 14, 3 => 30, 4 => 16, 5 => 16, 6 => 18, 7 => 44] as $col => $ancho) {
+        foreach ([1 => 13, 2 => 16, 3 => 36, 4 => 30, 5 => 9, 6 => 9, 7 => 22, 8 => 15, 9 => 34, 10 => 16, 11 => 28, 12 => 14] as $col => $ancho) {
             $hoja->setColumnWidth($ancho, $col);
         }
         $escritor->addRow(Row::fromValuesWithStyle(self::ENCABEZADOS, $titulo, 30));
+        $grises = [2 => $automatica, 3 => $automatica, 4 => $automatica, 6 => $automatica, 9 => $automatica, 11 => $automatica];
+        for ($n = 2; $n <= $ultima; $n++) {
+            $persona = fn (int $col) => "=IF(\$B{$n}=\"\",\"\",IFERROR(VLOOKUP(\$B{$n}&\"\",Listas!\$A:\$C,{$col},FALSE),\"\"))";
+            $codigo = fn (int $col) => "=IF(\$F{$n}=\"\",\"\",IFERROR(VLOOKUP(\$F{$n},Listas!\$E:\$G,{$col},FALSE),\"\"))";
+            $escritor->addRow(Row::fromValuesWithStyles(['', '', $persona(2), $persona(3), $codigo(2), '', $codigo(3), '', '', '', '', ''], $grises));
+        }
 
         // 2. Instrucciones
         $hoja = $escritor->addNewSheetAndMakeItCurrent();
         $hoja->setName('Instrucciones');
-        $hoja->setColumnWidth(110, 1);
+        $hoja->setColumnWidth(120, 1);
         $escritor->addRow(Row::fromValuesWithStyle(['Cómo llenar la plantilla de asistencia'], $subtitulo, 24));
         foreach ([
-            '1. Llena la hoja «Capturas»: un renglón por persona y día. No cambies los encabezados del renglón 1.',
-            '2. Matrícula, Fecha y Código son obligatorios. Las demás columnas son opcionales.',
-            '3. Usa las listas desplegables (persona, código y horas) o escribe el dato. Al entrar a una celda aparece una ayuda.',
-            '4. Hora de llegada y de salida en formato de 24 horas (08:05, 15:30). Con las dos, la pantalla revisa si cumplió su jornada.',
-            '5. Minutos de retardo solo para «R». Observaciones: folio del justificante, oficio, etc.',
-            '6. Guarda el archivo y súbelo en Asistencia → Importar archivo. Primero se revisa; nada cambia hasta que tú aplicas.',
-            'Del archivo solo se leen los valores de la hoja «Capturas»: puedes cambiar colores o anchos sin problema.',
-            'Si un renglón tiene un error, no se aplica nada y la pantalla dice cuál renglón y por qué.',
+            '1. Llena la hoja «Capturas»: un renglón por persona y día. Tiene las mismas columnas que la hoja Capturas del Excel de RH; no cambies los encabezados.',
+            '2. Escribe FECHA (16/12/2026), MATRICULA y CLAVE (la letra del código: A, F, R…). Son obligatorias.',
+            '3. NOMBRE, AREA, CODIGO y ESTATUS se llenan solos (columnas en gris). Si NOMBRE queda vacío, esa matrícula no está en tus áreas.',
+            '4. HORA_LLEGADA solo para «R» (retardo), en formato de 24 horas: 09:20. OBSERVACIONES: folio del justificante, oficio, etc.',
+            '5. AREA_CAPTURA: vacía si captura RH; si captura un área, el nombre de esa área (de la lista). CAPTURADO_POR y GUARDADO déjalas vacías: las pone el sistema.',
+            '6. ¿También la hora de salida? Agrega al final una columna HORA_SALIDA (opcional): con las dos horas, la pantalla revisa si cumplió su jornada.',
+            '7. Guarda el archivo y súbelo en Asistencia → Importar archivo. Primero se revisa; nada cambia hasta que tú lo aplicas.',
+            'Se leen solo los valores de la hoja «Capturas»: puedes cambiar colores o anchos sin problema. Si un renglón tiene un error, la pantalla dice cuál y por qué.',
         ] as $linea) {
             $escritor->addRow(Row::fromValuesWithStyle([$linea], $suave));
         }
         $escritor->addRow(Row::fromValues(['']));
         $escritor->addRow(Row::fromValuesWithStyle(['Ejemplo de un renglón (datos inventados):'], $subtitulo));
         $escritor->addRow(Row::fromValuesWithStyle([implode('  |  ', self::ENCABEZADOS)], $titulo));
-        $escritor->addRow(Row::fromValues(['SYN-0001 · PERSONA SINTETICA 01  |  16/12/2026  |  R · Retardo  |  09:20  |  16:00  |  20  |  Tráfico en la avenida']));
+        $escritor->addRow(Row::fromValues(['16/12/2026  |  SYN-0001  |  PERSONA SINTETICA 01  |  ÁREA DEMO A  |  10  |  R  |  Retardo  |  09:20  |  Tráfico en la avenida  |    |    |  '],
+            detectFormulas: false));
 
         // 3. Códigos
         $hoja = $escritor->addNewSheetAndMakeItCurrent();
         $hoja->setName('Códigos');
-        foreach ([1 => 10, 2 => 34, 3 => 46] as $col => $ancho) {
+        foreach ([1 => 10, 2 => 10, 3 => 34, 4 => 50] as $col => $ancho) {
             $hoja->setColumnWidth($ancho, $col);
         }
-        $escritor->addRow(Row::fromValuesWithStyle(['Clave', 'Nombre', 'Tratamiento'], $titulo, 22));
-        foreach ($codigos as [$clave, $nombre, $tratamiento]) {
-            $escritor->addRow(Row::fromValues([$clave, $nombre, (string) $tratamiento]));
+        $escritor->addRow(Row::fromValuesWithStyle(['CODIGO', 'CLAVE', 'ESTATUS', 'Tratamiento'], $titulo, 22));
+        foreach ($codigos as [$clave, $nombre, $tratamiento, $numero]) {
+            $escritor->addRow(Row::fromValues([$numero, $clave, $nombre, (string) $tratamiento], detectFormulas: false));
         }
 
         // 4. Listas (oculta)
         $hoja = $escritor->addNewSheetAndMakeItCurrent();
         $hoja->setName('Listas');
         $hoja->setIsVisible(false);
-        $escritor->addRow(Row::fromValues(['Personas', 'Códigos', 'Horas']));
-        $n = max(count($personas), count($codigos), count($horas));
+        $escritor->addRow(Row::fromValues(['MATRICULA', 'NOMBRE', 'AREA', '', 'CLAVE', 'CODIGO', 'ESTATUS', '', 'AREAS', 'HORAS']));
+        $n = max(count($personas), count($codigos), count($horas), count($areas));
         for ($i = 0; $i < $n; $i++) {
             $escritor->addRow(Row::fromValues([
-                $personas[$i] ?? '',
-                isset($codigos[$i]) ? $codigos[$i][0].' · '.$codigos[$i][1] : '',
-                $horas[$i] ?? '',
-            ]));
+                $personas[$i][0] ?? '', $personas[$i][1] ?? '', $personas[$i][2] ?? '', '',
+                $codigos[$i][0] ?? '', isset($codigos[$i]) ? $codigos[$i][3] : '', $codigos[$i][1] ?? '', '',
+                $areas[$i] ?? '', $horas[$i] ?? '',
+            ], detectFormulas: false));   // un nombre que empiece con «=» no debe volverse fórmula
         }
 
         $escritor->close();
@@ -157,21 +172,40 @@ class PlantillaAsistencia
     }
 
     /**
-     * «SYN-0001 · PERSONA SINTETICA 01» de las personas en las que esta cuenta puede capturar (adscritas a sus áreas en los últimos
+     * [matrícula, nombre, área de hoy] de las personas en las que esta cuenta puede capturar (adscritas a sus áreas en los últimos
      * 45 días; 2026-12-18, A7: antes el nombramiento). RH: todas.
      *
-     * @return list<string>
+     * @return list<array{0:string,1:string,2:string}>
      */
     public function personas(User $u): array
     {
-        $areas = $u->tienePermiso('asistencia.todas_las_areas') ? null
-            : $u->departamentos()->wherePivot('puede_capturar', true)->pluck('departamentos.id')->all();
+        $areas = $this->areasDeCaptura($u);
         $desde = now()->subDays(45)->toDateString();
-
-        return Empleado::query()
+        $personas = Empleado::query()
             ->whereExists(Adscripciones::existeEn('empleados.id', $areas, $desde, '9999-12-31'))
-            ->orderBy('matricula')->limit(LectorArchivoAsistencia::MAX_FILAS)
-            ->get(['id', 'matricula', 'nombre_completo'])
-            ->map(fn (Empleado $e) => $e->matricula.' · '.$e->nombre_completo)->all();
+            ->orderBy('matricula')->limit(20000)
+            ->get(['id', 'matricula', 'nombre_completo']);
+        $hoy = now()->toDateString();
+        $nombres = [];
+        foreach ($personas->chunk(2000) as $parte) {
+            $nombres += app(Adscripciones::class)->nombresDeArea($parte->pluck('id')->all(), $desde, $hoy);
+        }
+
+        return $personas->map(fn (Empleado $e) => [(string) $e->matricula, $e->nombre_completo, $nombres[$e->id] ?? ''])->all();
+    }
+
+    /** @return list<string> las áreas en las que puede capturar (RH: todas) */
+    private function areas(User $u): array
+    {
+        $ids = $this->areasDeCaptura($u);
+
+        return Departamento::areas()->when($ids !== null, fn ($q) => $q->whereIn('id', $ids))->orderBy('nombre')->pluck('nombre')->all();
+    }
+
+    /** @return ?list<int> null = todas */
+    private function areasDeCaptura(User $u): ?array
+    {
+        return $u->tienePermiso('asistencia.todas_las_areas') ? null
+            : $u->departamentos()->wherePivot('puede_capturar', true)->pluck('departamentos.id')->all();
     }
 }

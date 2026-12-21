@@ -5,7 +5,12 @@
     Partes: 1) los tres pasos (x-ui.pasos-importar); 2) subir el archivo (POST asistencia.importar.subir; el nombre elegido lo pinta
     public/js/tablero-ui.js, parte 7); 3) cómo debe venir el archivo + plantilla (2026-12-16, A3f: Excel con listas desplegables, o
     el CSV simple con ?formato=csv); 4) importaciones recientes.
-    El formato es PROVISIONAL hasta tener los encabezados de RH: se cambia en App\Domains\Asistencia\Services\LectorArchivoAsistencia.
+    2026-12-21 (A8b): la plantilla tiene las 12 columnas de la hoja Capturas del Excel de RH (PlantillaAsistencia) y el importador lee
+    esos encabezados (LectorArchivoAsistencia). Parte 5 (solo RH, $excelRh): «El Excel de RH», el MISMO archivo que da RH, para
+    «Actualizar el personal» (POST asistencia.importar.rh.personal.subir; también personal.editar: $excelRhPersonal) y «Actualizar las
+    asistencias» (POST asistencia.importar.rh.asistencias.subir). El archivo sube en pedazos de 1 MB (form[data-por-partes] →
+    POST asistencia.importar.rh.partes; public/js/tablero-ui.js, parte 10) porque PHP deja subir 2 MB. Datos: $excelRh,
+    $excelRhPersonal, $lotesPlantilla (las 5 cargas más recientes de la plantilla).
 --}}
 @extends('layouts.app')
 
@@ -48,7 +53,8 @@
                     <a class="ui-enlace" href="{{ route('asistencia.importar.plantilla', ['formato' => 'csv']) }}">o CSV simple</a>
                 </span>
             </x-slot:accion>
-            <p class="ui-pista ui-plantilla-pista">La plantilla de Excel trae listas desplegables (persona, código y horas) y ayuda en cada columna.
+            <p class="ui-pista ui-plantilla-pista">La plantilla de Excel tiene <b>las mismas columnas que la hoja Capturas del Excel de RH</b>.
+                Se escribe FECHA, MATRICULA y CLAVE; NOMBRE, AREA, CODIGO y ESTATUS se llenan solos. Trae listas desplegables y ayuda en cada columna.
                 Al subirla solo se leen los valores de la hoja «Capturas».</p>
             <div class="ui-tabla-caja">
                 <table class="ui-tabla ui-tabla-corta">
@@ -79,6 +85,65 @@
             </ul>
         </x-ui.panel>
     </div>
+
+    @if($excelRh)
+        {{-- 5. El Excel de RH (el mismo archivo que da RH, «Base de datos · Control de Asistencia Municipal»). Solo RH. --}}
+        <div class="ui-importar ui-panel-espacio">
+            @if($excelRhPersonal)
+                <x-ui.panel titulo="Excel de RH: actualizar el personal" pista="Altas, cambios de área, puesto o tipo de nómina, horarios y periodos">
+                    <form method="post" action="{{ route('asistencia.importar.rh.personal.subir') }}" enctype="multipart/form-data" class="ui-form"
+                        data-por-partes="{{ route('asistencia.importar.rh.partes') }}">
+                        @csrf
+                        <input type="hidden" name="subida" value="">
+                        <label class="ui-archivo @error('personal') ui-archivo-error @enderror" for="campo-excel-personal">
+                            <span class="ui-archivo-icono" aria-hidden="true">⇪</span>
+                            <b data-archivo-nombre>Elige o arrastra aquí el Excel de RH</b>
+                            <small>El archivo completo (.xlsx): se leen Plantilla_total, Horarios y Periodos</small>
+                            <input id="campo-excel-personal" type="file" name="archivo" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                                required data-archivo @error('personal') aria-invalid="true" aria-describedby="campo-excel-personal-error" @enderror>
+                        </label>
+                        @error('personal')
+                            <p id="campo-excel-personal-error" class="ui-mensaje ui-mensaje-error ui-sin-margen" role="alert">{{ $message }}</p>
+                        @enderror
+                        <p class="ui-pista ui-sin-margen" data-por-partes-estado role="status" aria-live="polite" hidden></p>
+                        <button type="submit" class="ui-btn ui-btn-vino ui-btn-ancho">Revisar el personal</button>
+                        <small class="ui-campo-ayuda">Primero se revisa y nada cambia hasta que lo apliques. Quien ya no viene en el Excel solo se
+                            avisa: nadie se da de baja solo. Los sueldos nunca se leen.</small>
+                    </form>
+                    @if($lotesPlantilla->isNotEmpty())
+                        <ul class="ui-importar-notas">
+                            @foreach($lotesPlantilla as $lp)
+                                <li><a class="ui-enlace" href="{{ route('asistencia.importar.rh.personal', $lp) }}">#{{ $lp->id }} · {{ $lp->nombre_archivo }}</a>
+                                    · corte {{ $lp->fecha_corte?->format('d/m/Y') ?? '—' }} · {{ ['revisado' => 'revisado, sin aplicar', 'aplicado' => 'aplicado', 'descartado' => 'descartado'][$lp->estatus] ?? $lp->estatus }}</li>
+                            @endforeach
+                        </ul>
+                    @endif
+                </x-ui.panel>
+            @endif
+
+            <x-ui.panel titulo="Excel de RH: actualizar las asistencias" pista="La hoja Capturas: solo se cargan las capturas nuevas, por validar">
+                <form method="post" action="{{ route('asistencia.importar.rh.asistencias.subir') }}" enctype="multipart/form-data" class="ui-form"
+                    data-por-partes="{{ route('asistencia.importar.rh.partes') }}">
+                    @csrf
+                    <input type="hidden" name="subida" value="">
+                    <label class="ui-archivo @error('asistencias') ui-archivo-error @enderror" for="campo-excel-asistencias">
+                        <span class="ui-archivo-icono" aria-hidden="true">⇪</span>
+                        <b data-archivo-nombre>Elige o arrastra aquí el Excel de RH</b>
+                        <small>El archivo completo o la plantilla llena (.xlsx): se lee la hoja Capturas</small>
+                        <input id="campo-excel-asistencias" type="file" name="archivo" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                            required data-archivo @error('asistencias') aria-invalid="true" aria-describedby="campo-excel-asistencias-error" @enderror>
+                    </label>
+                    @error('asistencias')
+                        <p id="campo-excel-asistencias-error" class="ui-mensaje ui-mensaje-error ui-sin-margen" role="alert">{{ $message }}</p>
+                    @enderror
+                    <p class="ui-pista ui-sin-margen" data-por-partes-estado role="status" aria-live="polite" hidden></p>
+                    <button type="submit" class="ui-btn ui-btn-vino ui-btn-ancho">Revisar las asistencias</button>
+                    <small class="ui-campo-ayuda">Las capturas que ya están en el sistema no se repiten: de un Excel actualizado solo entra lo nuevo
+                        (y los días cuyo código cambió). Lo de RH gana sobre lo del área.</small>
+                </form>
+            </x-ui.panel>
+        </div>
+    @endif
 
     <x-ui.panel :titulo="$comoRh ? 'Importaciones recientes' : 'Tus importaciones recientes'" class="ui-panel-espacio">
         @if($lotes->isEmpty())

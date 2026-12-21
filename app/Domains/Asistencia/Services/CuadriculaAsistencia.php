@@ -35,6 +35,9 @@ use Illuminate\Support\Collection;
  * pasó, el último; si no ha empezado, el primero; o el que se elija con ?dia=). La barra de arriba cuenta ese día y deja validar
  * de una vez lo que falta. En el teléfono cada tarjeta enseña la semana de ese día.
  *
+ * Filtros (2026-12-18, A7b): el selector de área viene agrupado por Dirección (areasParaFiltro trae la dirección) y hay uno de
+ * TIPO DE NÓMINA: deja solo a quien tuvo en el periodo una adscripción de ese tipo (en las áreas del filtro).
+ *
  * Jornada (2026-12-16, A3f): un día con horas que llegó tarde o salió antes SIN permiso autorizado lleva un punto de aviso
  * («alerta») y lo dice al pasar el cursor (JornadaAsistencia). No cambia el código.
  */
@@ -100,8 +103,8 @@ class CuadriculaAsistencia
     {
         $ids = $this->areasPermitidas($u);
 
-        return Departamento::areas()->when($ids !== null, fn ($q) => $q->whereIn('id', $ids))
-            ->orderBy('nombre')->get(['id', 'clave', 'nombre']);
+        return Departamento::areas()->with('direccion:id,nombre')->when($ids !== null, fn ($q) => $q->whereIn('id', $ids))
+            ->orderBy('nombre')->get(['id', 'clave', 'nombre', 'direccion_id']);
     }
 
     /**
@@ -110,14 +113,14 @@ class CuadriculaAsistencia
      * @param  array{id:?int, desde:string, hasta:string, etiqueta:string}  $periodo
      * @param  ?int  $areaId  ya revisada por quien llama (User::puedeAtenderDepartamento)
      */
-    public function consultar(User $u, array $periodo, ?int $areaId, ?string $buscar, ?string $dia = null): array
+    public function consultar(User $u, array $periodo, ?int $areaId, ?string $buscar, ?string $dia = null, ?int $tipoNomina = null): array
     {
         $desde = $periodo['desde'];
         $hasta = $periodo['hasta'];
         $areas = $areaId !== null ? [$areaId] : $this->areasPermitidas($u);   // null = todas
         $foco = $this->diaFoco($desde, $hasta, $dia);
 
-        $personas = $this->personasDelFiltro($areas, $desde, $hasta, $buscar);
+        $personas = $this->personasDelFiltro($areas, $desde, $hasta, $buscar, $tipoNomina);
         /** @var LengthAwarePaginator $pagina */
         $pagina = (clone $personas)->orderBy('matricula')
             ->paginate(self::POR_PAGINA, ['empleados.id', 'matricula', 'nombre_completo'], 'pagina')
@@ -182,7 +185,7 @@ class CuadriculaAsistencia
      * Los registros «por validar» de un día que esta cuenta puede validar, dentro del mismo filtro que ve (área, persona).
      * Lo usa «Validar los N del día» (Web\AsistenciaController@validarDia).
      */
-    public function porValidarDelDia(User $u, string $fecha, ?int $areaId, ?string $buscar): \Illuminate\Database\Eloquent\Collection
+    public function porValidarDelDia(User $u, string $fecha, ?int $areaId, ?string $buscar, ?int $tipoNomina = null): \Illuminate\Database\Eloquent\Collection
     {
         $areas = $areaId !== null ? [$areaId] : $this->areasPermitidas($u);
         $captura = $this->areasCaptura($u);
@@ -190,7 +193,7 @@ class CuadriculaAsistencia
         return AsistenciaDiaria::where('fecha', $fecha)->where('estatus_validacion', 'capturado')
             ->when($areas !== null, fn ($q) => $q->whereIn('departamento_id', $areas))
             ->when($captura !== null, fn ($q) => $q->whereIn('departamento_id', $captura))
-            ->whereIn('empleado_id', $this->personasDelFiltro($areas, $fecha, $fecha, $buscar)->select('empleados.id'))
+            ->whereIn('empleado_id', $this->personasDelFiltro($areas, $fecha, $fecha, $buscar, $tipoNomina)->select('empleados.id'))
             ->orderBy('id')->get();
     }
 
@@ -237,7 +240,7 @@ class CuadriculaAsistencia
     }
 
     /** Personas del filtro (sin paginar). */
-    public function personasDelFiltro(?array $areas, string $desde, string $hasta, ?string $buscar): Builder
+    public function personasDelFiltro(?array $areas, string $desde, string $hasta, ?string $buscar, ?int $tipoNomina = null): Builder
     {
         return Empleado::query()
             ->where(function ($w) use ($areas, $desde, $hasta) {
@@ -246,6 +249,7 @@ class CuadriculaAsistencia
                     ->when($areas !== null, fn ($q) => $q->whereIn('ad.departamento_id', $areas)))
                     ->orWhereExists(Adscripciones::existeEn('empleados.id', $areas, $desde, $hasta));
             })
+            ->when($tipoNomina !== null, fn ($q) => $q->whereExists(Adscripciones::existeEn('empleados.id', $areas, $desde, $hasta, $tipoNomina)))
             ->buscar($buscar);
     }
 

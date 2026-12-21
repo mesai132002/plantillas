@@ -9,6 +9,8 @@
  *  6. [data-selector-codigo] + [data-solo-codigo="R"]: lo que solo aplica a un código se enseña cuando ese código está elegido.
  *     Puede ser una lista separada por espacios (data-solo-codigo="A C R", 2026-12-16: las horas de llegada y salida).
  *  8. [data-elige] + [data-solo-si="area area_tipo"] (2026-12-16, horarios): enseña solo los campos de la opción elegida.
+ *  9. [data-imprimir] (2026-12-18): imprime la página (contraseña temporal).
+ * 10. form[data-por-partes] (2026-12-21): sube un archivo grande en pedazos de 1 MB (el Excel de RH; PHP deja subir 2 MB).
  * Sin onclick en el HTML (deja la puerta abierta a una Content-Security-Policy estricta).
  */
 (function () {
@@ -126,5 +128,66 @@
         if (!form) return;
         camposElegidos(form);
         grupo.addEventListener('change', function () { camposElegidos(form); });
+    });
+    // 9. (2026-12-18, A7b) Un botón con data-imprimir abre el diálogo de imprimir (la contraseña temporal).
+    document.querySelectorAll('[data-imprimir]').forEach(function (b) {
+        b.addEventListener('click', function () { window.print(); });
+    });
+
+    // 10. (2026-12-21, A8b) Subir un archivo grande en pedazos: form[data-por-partes="URL de los pedazos"]. PHP deja subir 2 MB y el
+    //     Excel de RH pesa ~18 MB: se manda en pedazos de 1 MB (POST a la URL, cuerpo crudo, cabeceras X-Subida, X-Parte, X-Partes,
+    //     X-Nombre y el token CSRF del mismo formulario; Web\ImportacionRhController@partes). Al llegar el último, el formulario se envía
+    //     con name="subida" y sin el archivo. [data-por-partes-estado] dice cómo va. Sin JavaScript se envía normal (archivos chicos).
+    var PEDAZO = 1024 * 1024;
+    function idSubida() {
+        var bytes = new Uint8Array(16);
+        window.crypto.getRandomValues(bytes);
+        return Array.prototype.map.call(bytes, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+    }
+    document.querySelectorAll('form[data-por-partes]').forEach(function (form) {
+        form.addEventListener('submit', function (e) {
+            var entrada = form.querySelector('input[type=file]');
+            if (!entrada || !entrada.files.length || !window.fetch || !window.crypto) return;
+            e.preventDefault();
+            var archivo = entrada.files[0];
+            var partes = Math.max(1, Math.ceil(archivo.size / PEDAZO));
+            var id = idSubida();
+            var url = form.getAttribute('data-por-partes');
+            var token = (form.querySelector('input[name=_token]') || {}).value || '';
+            var estado = form.querySelector('[data-por-partes-estado]');
+            var boton = form.querySelector('button[type=submit]');
+            function decir(texto, error) {
+                if (!estado) return;
+                estado.hidden = false;
+                estado.textContent = texto;
+                estado.classList.toggle('ui-mensaje-error', !!error);
+            }
+            function enviar(i) {
+                decir('Subiendo el archivo… ' + Math.round(i * 100 / partes) + ' %');
+                fetch(url, {
+                    method: 'POST', credentials: 'same-origin', body: archivo.slice(i * PEDAZO, (i + 1) * PEDAZO),
+                    headers: {
+                        'X-CSRF-TOKEN': token, 'X-Subida': id, 'X-Parte': String(i), 'X-Partes': String(partes),
+                        'X-Nombre': encodeURIComponent(archivo.name), 'Content-Type': 'application/octet-stream', 'Accept': 'application/json'
+                    }
+                }).then(function (r) {
+                    var json = (r.headers.get('Content-Type') || '').indexOf('json') !== -1;
+                    if (!json) throw new Error(r.status === 419 ? 'La sesión venció: recarga la página y vuelve a elegir el archivo.' : 'No se pudo subir el archivo (error ' + r.status + ').');
+                    return r.json();
+                }).then(function (d) {
+                    if (!d.ok) throw new Error(d.error || 'No se pudo subir el archivo.');
+                    if (i + 1 < partes) { enviar(i + 1); return; }
+                    decir('Archivo subido. Revisándolo… puede tardar un minuto; no cierres la página.');
+                    form.querySelector('input[name=subida]').value = id;
+                    entrada.disabled = true;   // ya está en el servidor: no se manda otra vez
+                    form.submit();
+                }).catch(function (err) {
+                    decir(err.message, true);
+                    if (boton) boton.disabled = false;
+                });
+            }
+            if (boton) boton.disabled = true;
+            enviar(0);
+        });
     });
 })();

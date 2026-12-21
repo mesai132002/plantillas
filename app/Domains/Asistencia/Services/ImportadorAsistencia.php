@@ -29,6 +29,8 @@ use Illuminate\Support\Facades\DB;
  * aceptando), fecha (AAAA-MM-DD), codigo (1-13 o
  * A, F, B…), departamento_id (opcional: si falta, el área de su adscripción), hora_llegada y hora_salida (HH:MM o HH:MM:SS), minutos_retardo,
  * observaciones, clave_origen (opcional; si falta se calcula). «_fila» (opcional) = su renglón en el archivo, para mostrarlo.
+ * 2026-12-21 (A8, hoja Capturas de RH): letra (CLAVE; si viene con codigo, deben coincidir) y area_captura (NOMBRE del área que
+ * capturó; se usa si no viene departamento_id).
  * Quien importa como «area» solo puede traer filas de sus áreas (usuario_departamento, con permiso de capturar).
  */
 class ImportadorAsistencia
@@ -298,8 +300,11 @@ class ImportadorAsistencia
             $errores[] = 'Falta el código.';
         } else {
             $c = $this->buscarCodigo($this->recordar('codigos', fn () => CodigoAsistencia::where('activo', true)->get()), $codigo);
+            $letra = strtoupper(trim((string) ($f['letra'] ?? '')));
             if (! $c) {
                 $errores[] = "Código desconocido: «{$codigo}».";
+            } elseif ($letra !== '' && $letra !== $c->clave) {   // 2026-12-21 (A8): CODIGO y CLAVE de RH deben decir lo mismo
+                $errores[] = "El código {$codigo} es «{$c->clave}», pero la clave dice «{$letra}».";
             }
         }
 
@@ -320,6 +325,13 @@ class ImportadorAsistencia
         $departamentoId = $dep !== null && $dep !== '' ? (ctype_digit((string) $dep) ? (int) $dep : -1) : null;
         if ($departamentoId !== null && ! $this->recordar("d|{$departamentoId}", fn () => Departamento::areas()->whereKey($departamentoId)->exists())) {
             $errores[] = "No existe el área {$dep}.";
+        }
+        $areaCaptura = trim((string) ($f['area_captura'] ?? ''));
+        if ($departamentoId === null && $areaCaptura !== '') {   // 2026-12-21 (A8): AREA_CAPTURA de RH, por nombre
+            $departamentoId = $this->recordar('n|'.Departamento::normalizarNombre($areaCaptura), fn () => Departamento::areaPorNombre($areaCaptura)?->id);
+            if ($departamentoId === null) {
+                $errores[] = "No existe el área de captura «{$areaCaptura}».";
+            }
         }
         if ($departamentoId === null && $empleado && $fecha) {
             $departamentoId = $empleado->departamentoEn($fecha);

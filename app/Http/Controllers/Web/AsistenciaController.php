@@ -11,6 +11,7 @@ use App\Domains\Asistencia\Services\JornadaAsistencia;
 use App\Domains\Asistencia\Services\PendientesAsistencia;
 use App\Domains\Asistencia\Services\RegistroAsistencia;
 use App\Domains\Personal\Models\Empleado;
+use App\Domains\Personal\Models\TipoNomina;
 use DomainException;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
@@ -21,7 +22,7 @@ use Illuminate\Support\Facades\DB;
  * Pantalla de asistencia (2026-12-14 A3a consulta; 2026-12-15 A3b captura y validación).
  *
  *   GET    /asistencia                              asistencia               asistencia.ver       cuadrícula del periodo
- *          ?periodo= ?area= ?buscar= ?dia= (día en foco) ?pagina=
+ *          ?periodo= ?area= ?tipo= (tipo de nómina, 2026-12-18) ?buscar= ?dia= (día en foco) ?pagina=
  *   POST   /asistencia/validar-dia                  asistencia.validar-dia   asistencia.validar   «Validar los N del día»
  *   GET    /asistencia/persona/{empleado}           asistencia.persona       asistencia.ver       mes de una persona + día elegido
  *          ?mes=AAAA-MM ?dia=AAAA-MM-DD
@@ -52,6 +53,7 @@ class AsistenciaController
         $d = $r->validate([
             'periodo' => 'nullable|integer|min:1',
             'area' => 'nullable|integer|min:1',
+            'tipo' => 'nullable|integer|exists:tipos_nomina,id',
             'buscar' => 'nullable|string|max:100',
             'dia' => 'nullable|date_format:Y-m-d',
         ]);
@@ -63,15 +65,22 @@ class AsistenciaController
         }
         $buscar = trim((string) ($d['buscar'] ?? ''));
         $periodo = $cuadricula->periodo(isset($d['periodo']) ? (int) $d['periodo'] : null);
-        $datos = $cuadricula->consultar($u, $periodo, $areaId, $buscar !== '' ? $buscar : null, $d['dia'] ?? null);
-        $filtro = ['periodo' => $periodo['id'], 'area' => $areaId, 'buscar' => $buscar, 'dia' => $datos['foco']['fecha']];
+        $tipo = isset($d['tipo']) ? (int) $d['tipo'] : null;
+        $datos = $cuadricula->consultar($u, $periodo, $areaId, $buscar !== '' ? $buscar : null, $d['dia'] ?? null, $tipo);
+        $filtro = ['periodo' => $periodo['id'], 'area' => $areaId, 'tipo' => $tipo, 'buscar' => $buscar, 'dia' => $datos['foco']['fecha']];
+        // 2026-12-18 (A7b): el selector de área agrupado por Dirección (optgroup) y el de tipo de nómina.
+        $areas = $cuadricula->areasParaFiltro($u);
+        $areasAgrupadas = $areas->groupBy(fn ($a) => $a->direccion?->nombre ?? 'Sin dirección')->sortKeys()
+            ->map(fn ($grupo) => $grupo->pluck('nombre', 'id')->all())->all();
 
         // Para «← Volver a la cuadrícula» desde la página de una persona (una dirección nuestra, nunca una que llegue de fuera).
         $r->session()->put('asistencia.volver', $r->fullUrl());
 
         return view('asistencia.index', $datos + [
             'periodos' => $cuadricula->periodos(),
-            'areas' => $cuadricula->areasParaFiltro($u),
+            'areas' => $areas,
+            'areasAgrupadas' => count($areasAgrupadas) > 1 ? $areasAgrupadas : $areas->pluck('nombre', 'id')->all(),
+            'tiposNomina' => TipoNomina::where('activo', true)->orderBy('nombre')->pluck('nombre', 'id'),
             'todasLasAreas' => $u->tienePermiso('asistencia.todas_las_areas'),
             'puedeValidar' => $u->tienePermiso('asistencia.validar'),
             'puedeImportar' => $u->tienePermiso('asistencia.importar'),
@@ -90,17 +99,19 @@ class AsistenciaController
             'fecha' => 'required|date_format:Y-m-d',
             'periodo' => 'nullable|integer|min:1',
             'area' => 'nullable|integer|min:1',
+            'tipo' => 'nullable|integer|exists:tipos_nomina,id',
             'buscar' => 'nullable|string|max:100',
         ]);
         $u = $r->user();
         $areaId = isset($d['area']) ? (int) $d['area'] : null;
-        $volver = redirect()->route('asistencia', array_filter(['periodo' => $d['periodo'] ?? null, 'area' => $areaId,
+        $volver = redirect()->route('asistencia', array_filter(['periodo' => $d['periodo'] ?? null, 'area' => $areaId, 'tipo' => $d['tipo'] ?? null,
             'buscar' => $d['buscar'] ?? null, 'dia' => $d['fecha']]));
         if ($areaId !== null && ! $u->puedeAtenderDepartamento($areaId, true)) {
             return $volver->with('aviso', 'No puedes validar en esa área.');
         }
 
-        $registros = $cuadricula->porValidarDelDia($u, $d['fecha'], $areaId, filled($d['buscar'] ?? null) ? trim($d['buscar']) : null);
+        $registros = $cuadricula->porValidarDelDia($u, $d['fecha'], $areaId, filled($d['buscar'] ?? null) ? trim($d['buscar']) : null,
+            isset($d['tipo']) ? (int) $d['tipo'] : null);
         if ($registros->isEmpty()) {
             return $volver->with('aviso', 'Ese día no tiene registros por validar que tú puedas validar.');
         }
@@ -151,6 +162,7 @@ class AsistenciaController
             'departamento_id' => 'required|integer|exists:departamentos,id',
             'periodo' => 'nullable|integer|min:1',
             'area' => 'nullable|integer|min:1',
+            'tipo' => 'nullable|integer|min:1',
             'buscar' => 'nullable|string|max:100',
         ] + $mas, $mensajes, ['motivo_reabrir' => 'motivo']);
     }
@@ -158,7 +170,7 @@ class AsistenciaController
     private function volverAlFoco(array $d): RedirectResponse
     {
         return redirect()->route('asistencia', array_filter(['periodo' => $d['periodo'] ?? null, 'area' => $d['area'] ?? null,
-            'buscar' => $d['buscar'] ?? null, 'dia' => $d['fecha']]));
+            'tipo' => $d['tipo'] ?? null, 'buscar' => $d['buscar'] ?? null, 'dia' => $d['fecha']]));
     }
 
     public function persona(Request $r, Empleado $empleado, CalendarioPersona $calendario): View|RedirectResponse

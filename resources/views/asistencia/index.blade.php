@@ -15,13 +15,15 @@
     (A3f, 2026-12-16): «Permisos por horas» → asistencia/permisos y «Horarios» → asistencia/horarios (RH). En la cuadrícula, un
     punto en la celda = jornada por revisar (llegó tarde o salió antes sin permiso autorizado).
     (A6, 2026-12-17): el botón es «Permisos y periodos», y arriba del día en foco va «Lo que falta» (x-ui.pendientes, $pendientes).
+    (A7b, 2026-12-18): el filtro de área viene agrupado por Dirección ($areasAgrupadas) y hay uno de tipo de nómina (?tipo=); botón
+    «Personas» → personal (buscar y abrir la ficha de alguien).
 --}}
 @extends('layouts.app')
 
 @section('titulo', 'Asistencia')
 
 @php
-    $base = array_filter(['periodo' => $filtro['periodo'], 'area' => $filtro['area'], 'buscar' => $filtro['buscar'] ?: null]);
+    $base = array_filter(['periodo' => $filtro['periodo'], 'area' => $filtro['area'], 'tipo' => $filtro['tipo'], 'buscar' => $filtro['buscar'] ?: null]);
     $urlDia = fn (string $fecha) => route('asistencia', $base + ['dia' => $fecha]);
     $urlCelda = fn (int $id, string $fecha) => route('asistencia.persona', ['empleado' => $id, 'mes' => substr($fecha, 0, 7), 'dia' => $fecha]).'#dia';
 @endphp
@@ -33,6 +35,7 @@
             <p class="ui-sub">{{ $periodo['etiqueta'] }} · {{ $todasLasAreas ? 'todas las áreas' : 'tus áreas' }}</p>
         </div>
         <div class="ui-acciones-cabeza">
+            <x-ui.boton tipo="borde" :href="route('personal')" icono="☺">Personas</x-ui.boton>
             @if($puedePermisos)
                 <x-ui.boton tipo="borde" :href="route('asistencia.permisos')" icono="◔">Permisos y periodos</x-ui.boton>
             @endif
@@ -48,11 +51,12 @@
     <form method="get" action="{{ route('asistencia') }}" class="ui-form ui-form-linea ui-filtros" role="search" aria-label="Filtros de asistencia">
         <x-ui.seleccion etiqueta="Periodo" nombre="periodo" :opciones="$periodos->pluck('etiqueta', 'id')" :valor="$filtro['periodo']"
             :vacio="$periodos->isEmpty() ? $periodo['etiqueta'] : null" />
-        <x-ui.seleccion etiqueta="Área" nombre="area" :opciones="$areas->pluck('nombre', 'id')" :valor="$filtro['area']"
+        <x-ui.seleccion etiqueta="Área" nombre="area" :opciones="$areasAgrupadas" :valor="$filtro['area']"
             :vacio="$todasLasAreas ? 'Todas las áreas' : 'Todas mis áreas'" />
-        <x-ui.campo etiqueta="Persona" nombre="buscar" tipo="search" :valor="$filtro['buscar']" maxlength="100" placeholder="Número o nombre" />
+        <x-ui.seleccion etiqueta="Tipo de nómina" nombre="tipo" :opciones="$tiposNomina" :valor="$filtro['tipo']" vacio="Todos" />
+        <x-ui.campo etiqueta="Persona" nombre="buscar" tipo="search" :valor="$filtro['buscar']" maxlength="100" placeholder="Matrícula o nombre" />
         <button type="submit" class="ui-btn ui-btn-vino">Ver</button>
-        @if($filtro['area'] || $filtro['buscar'] !== '')
+        @if($filtro['area'] || $filtro['tipo'] || $filtro['buscar'] !== '')
             <x-ui.boton tipo="borde" :href="route('asistencia', array_filter(['periodo' => $filtro['periodo']]))">Quitar filtros</x-ui.boton>
         @endif
     </form>

@@ -1,6 +1,8 @@
 {{--
     Mi cuenta (2026-12-09, A2). GET /mi-cuenta → MiCuentaController@mostrar. Cualquiera con sesión.
     Sus datos, roles y áreas (solo lectura: los cambia el administrador) y el cambio de SU contraseña (pide la actual).
+    2026-12-18 (A7b): enseña la matrícula si la cuenta entra con ella; con contraseña temporal, el aviso de que hay que cambiarla
+    (middleware DebeCambiarContrasena: no deja ir a otra página antes).
 --}}
 @extends('layouts.app')
 
@@ -10,9 +12,14 @@
     <div class="ui-bienvenida">
         <div>
             <h1>Mi cuenta</h1>
-            <p class="ui-sub">{{ $cuenta->nombre }} · {{ $cuenta->email }}</p>
+            <p class="ui-sub">{{ $cuenta->nombre }} · {{ collect([$cuenta->email, $cuenta->matricula ? 'matrícula '.$cuenta->matricula : null])->filter()->implode(' · ') }}</p>
         </div>
     </div>
+
+    @if($cuenta->debe_cambiar_contrasena)
+        <x-ui.aviso titulo="Contraseña temporal:">cámbiala aquí por una tuya. En «Contraseña actual» escribe la temporal que te dieron
+            (vence a los {{ \App\Domains\Seguridad\Services\Cuentas::DIAS_TEMPORAL }} días).</x-ui.aviso>
+    @endif
 
     <div class="ui-dos ui-dos-arriba">
         <x-ui.panel titulo="Mis permisos" pista="Si algo no corresponde, pide el cambio al administrador del sistema.">

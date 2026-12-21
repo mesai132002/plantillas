@@ -43,6 +43,8 @@ class CatalogosSeeder extends Seeder
         'cfdi.timbrar' => 'Solicitar el timbrado de recibos',
         'contabilidad.polizar' => 'Solicitar la póliza contable',
         'usuarios.gestionar' => 'Crear cuentas, asignar roles y áreas, cambiar contraseñas de otros',
+        // 2026-12-18 (A7b, D15): RH genera la contraseña temporal de la cuenta de un trabajador (entra con su matrícula y no tiene rol).
+        'usuarios.contrasena_temporal' => 'Crear la cuenta de un trabajador y darle una contraseña temporal (entra con su matrícula)',
         'parametros.gestionar' => 'Cambiar parámetros del sistema (p. ej. datos reales en la portada)',
         'bitacora.ver' => 'Consultar la bitácora',
         'bitacora.depurar' => 'Respaldar y depurar la bitácora (solo si falta espacio)',
@@ -62,7 +64,8 @@ class CatalogosSeeder extends Seeder
             // 2026-12-16 (A3f, Ivan): RH pone los horarios y autoriza los permisos por horas que registra el área.
             'rh' => ['Recursos Humanos', 'Personal, nombramientos y asistencia de todas las áreas; valida y cierra; horarios; autoriza permisos y periodos.',
                 ['personal.ver', 'personal.editar', 'asistencia.ver', 'asistencia.capturar', 'asistencia.importar', 'asistencia.validar',
-                    'asistencia.cerrar', 'asistencia.reabrir', 'asistencia.todas_las_areas', 'asistencia.horarios', 'asistencia.permisos_autorizar']],
+                    'asistencia.cerrar', 'asistencia.reabrir', 'asistencia.todas_las_areas', 'asistencia.horarios', 'asistencia.permisos_autorizar',
+                    'usuarios.contrasena_temporal']],
             // 2026-12-16 (Ivan): el jefe también cierra y reabre (con motivo) el día de SUS áreas.
             'jefe_area' => ['Jefe de área', 'Captura, corrige, valida, cierra y reabre la asistencia de sus áreas (usuario_departamento); queda quién lo hizo.',
                 ['asistencia.ver', 'asistencia.capturar', 'asistencia.importar', 'asistencia.validar', 'asistencia.cerrar', 'asistencia.reabrir']],

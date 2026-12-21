@@ -36,6 +36,9 @@
             <h1>{{ $empleado->nombre_completo }}</h1>
             <p class="ui-sub"><span class="ui-mono">{{ $empleado->matricula }}</span>@if($area) · {{ $area }}@endif</p>
         </div>
+        <div class="ui-acciones-cabeza">
+            <x-ui.boton tipo="borde" :href="route('personal.ficha', $empleado)" icono="☺">Su ficha</x-ui.boton>
+        </div>
     </div>
 
     <div class="ui-persona">

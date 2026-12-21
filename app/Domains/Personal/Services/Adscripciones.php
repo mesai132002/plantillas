@@ -22,7 +22,8 @@ use Illuminate\Support\Facades\DB;
  *   areaEn($id, $fecha)            el área
  *   precargar($ids) / historia($id) para pantallas con muchas personas (una consulta)
  *   nombresDeArea($ids, $desde, $hasta)  el nombre del área de cada persona en el rango (la más reciente)
- *   existeEn('empleados.id', $areas, $desde, $hasta)  para whereExists: tiene adscripción en esas áreas (null = cualquiera) en el rango
+ *   existeEn('empleados.id', $areas, $desde, $hasta[, $tipoNomina])  para whereExists: tiene adscripción en esas áreas (null =
+ *                                  cualquiera) en el rango (y de ese tipo de nómina)
  * Escribir:
  *   cambiar($empleado, $datos, $desde, $fuente, $usuario)  cierra la abierta el día anterior y abre la nueva (con bitácora)
  */
@@ -95,9 +96,9 @@ class Adscripciones
      * Para whereExists: la persona de la columna $columna tuvo adscripción en esas áreas (null = cualquiera) en algún día del rango.
      * $desde o $hasta pueden ser columnas de la consulta de afuera si se pasan como ['columna' => 'incidencias.fecha_inicio'].
      */
-    public static function existeEn(string $columna, ?array $areas, string|array $desde, string|array $hasta): Closure
+    public static function existeEn(string $columna, ?array $areas, string|array $desde, string|array $hasta, ?int $tipoNomina = null): Closure
     {
-        return function ($q) use ($columna, $areas, $desde, $hasta) {
+        return function ($q) use ($columna, $areas, $desde, $hasta, $tipoNomina) {
             $q->selectRaw('1')->from('adscripciones as ads')->whereColumn('ads.empleado_id', $columna);
             is_array($hasta) ? $q->whereColumn('ads.fecha_inicio', '<=', $hasta['columna']) : $q->where('ads.fecha_inicio', '<=', $hasta);
             $q->where(fn ($x) => is_array($desde)
@@ -105,6 +106,9 @@ class Adscripciones
                 : $x->whereNull('ads.fecha_fin')->orWhere('ads.fecha_fin', '>=', $desde));
             if ($areas !== null) {
                 $q->whereIn('ads.departamento_id', $areas);
+            }
+            if ($tipoNomina !== null) {   // 2026-12-18 (A7b): filtro «Tipo de nómina» de /asistencia
+                $q->where('ads.tipo_nomina_id', $tipoNomina);
             }
         };
     }

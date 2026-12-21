@@ -21,6 +21,8 @@ use Illuminate\Validation\Rules\Password;
  *   GET  /administracion/cuentas/{usuario}/editar   formulario de cambios                cuentas.edit
  *   PUT  /administracion/cuentas/{usuario}          guardar cambios                      cuentas.update
  *   PUT  /administracion/cuentas/{usuario}/contrasena   contraseña nueva para esa cuenta  cuentas.contrasena
+ *   POST /administracion/cuentas/{usuario}/temporal     contraseña temporal (se ve una vez)  cuentas.temporal   (2026-12-18, A7b)
+ * 2026-12-18 (A7b): una cuenta puede tener matrícula (entra con ella) y entonces el correo es opcional.
  *
  * Las reglas (candados del superadmin, tokens, bitácora) están en App\Domains\Seguridad\Services\Cuentas.
  */
@@ -34,7 +36,8 @@ class CuentasController
         $cuentas = User::with(['roles:id,clave,nombre', 'departamentos:id,clave,nombre'])
             ->when($buscar !== '', function ($q) use ($buscar) {
                 $patron = '%'.mb_strtolower($buscar).'%';
-                $q->where(fn ($w) => $w->whereRaw('lower(nombre) like ?', [$patron])->orWhereRaw('lower(email) like ?', [$patron]));
+                $q->where(fn ($w) => $w->whereRaw('lower(nombre) like ?', [$patron])->orWhereRaw('lower(email) like ?', [$patron])
+                    ->orWhereRaw('lower(matricula) like ?', [$patron]));
             })
             ->orderByDesc('activo')->orderBy('nombre')
             ->simplePaginate(self::POR_PAGINA)->withQueryString();
@@ -52,7 +55,7 @@ class CuentasController
         $d = $this->validar($request, null);
         $u = $cuentas->crear($d, $d['roles'] ?? [], $this->areas($d));
 
-        return redirect()->route('cuentas.edit', $u)->with('estado', "Cuenta creada: {$u->email}.");
+        return redirect()->route('cuentas.edit', $u)->with('estado', 'Cuenta creada: '.($u->email ?? $u->matricula).'.');
     }
 
     public function edit(User $usuario): View
@@ -83,11 +86,20 @@ class CuentasController
             ->with('estado', 'Contraseña nueva guardada. Dásela a la persona por un medio seguro; sus tokens de la API se borraron.');
     }
 
+    /** Contraseña temporal: se enseña UNA vez en esta respuesta (no se guarda en la sesión ni en la bitácora). */
+    public function temporal(Request $request, User $usuario, Cuentas $cuentas): View
+    {
+        $clave = $cuentas->contrasenaTemporal($usuario, $request->user());
+
+        return view('cuentas.temporal', ['cuenta' => $usuario, 'clave' => $clave, 'volver' => route('cuentas.edit', $usuario)]);
+    }
+
     private function validar(Request $request, ?User $usuario): array
     {
         $reglas = [
             'nombre' => 'required|string|max:255',
-            'email' => ['required', 'email', 'max:255', Rule::unique('usuarios', 'email')->ignore($usuario?->id)],
+            'email' => ['nullable', 'required_without:matricula', 'email', 'max:255', Rule::unique('usuarios', 'email')->ignore($usuario?->id)],
+            'matricula' => ['nullable', 'string', 'max:30', Rule::unique('usuarios', 'matricula')->ignore($usuario?->id)],
             'activo' => 'required|boolean',
             'roles' => 'array',
             'roles.*' => 'integer|exists:roles,id',
@@ -99,9 +111,10 @@ class CuentasController
         if (! $usuario) {
             $reglas['password'] = ['required', 'confirmed', Password::min(12)];
         }
-        $request->merge(['email' => mb_strtolower(trim((string) $request->input('email')))]);
+        $request->merge(['email' => filled($request->input('email')) ? mb_strtolower(trim((string) $request->input('email'))) : null,
+            'matricula' => filled($request->input('matricula')) ? trim((string) $request->input('matricula')) : null]);
 
-        return $request->validate($reglas);
+        return $request->validate($reglas, ['email.required_without' => 'Pon el correo o la matrícula: con uno de los dos se entra.']);
     }
 
     /** areas[] = ids marcados; captura[] = de esos, los que además pueden capturar → [id => bool]. */

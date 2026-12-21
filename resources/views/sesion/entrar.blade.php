@@ -1,6 +1,7 @@
 {{--
     Entrar (2026-12-09, A2). GET /entrar → SesionController@formulario; el formulario va a POST /entrar.
     Página sin menú (no hay sesión todavía), con la misma hoja de estilos. Todo lo que se lee sale de config/plantillas.php.
+    2026-12-18 (A7b): se entra con el correo o con la matrícula (el campo se sigue llamando «email»).
 --}}
 @php $marca = config('plantillas.marca'); @endphp
 <!doctype html>
@@ -31,7 +32,7 @@
 
         <form method="post" action="{{ route('entrar.enviar') }}" class="ui-form">
             @csrf
-            <x-ui.campo etiqueta="Correo" nombre="email" tipo="email" requerido autocomplete="username" autofocus maxlength="255" />
+            <x-ui.campo etiqueta="Correo o matrícula" nombre="email" requerido autocomplete="username" autofocus maxlength="255" />
             <x-ui.campo etiqueta="Contraseña" nombre="password" tipo="password" requerido autocomplete="current-password" maxlength="255" />
             <label class="ui-casilla">
                 <input type="checkbox" name="recordar" value="1" @checked(old('recordar'))>
@@ -39,7 +40,7 @@
             </label>
             <button type="submit" class="ui-btn ui-btn-vino ui-btn-ancho">Entrar</button>
         </form>
-        <p class="ui-pista ui-acceso-pista">¿Olvidaste tu contraseña? Pide al administrador del sistema que te asigne una nueva.</p>
+        <p class="ui-pista ui-acceso-pista">¿Olvidaste tu contraseña o es tu primera vez? Pide a Recursos Humanos una contraseña temporal; al entrar la cambias por una tuya.</p>
     </section>
 
     <p class="ui-acceso-pie"><a href="{{ route('tablero') }}">← Volver a la portada</a></p>

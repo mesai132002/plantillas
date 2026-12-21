@@ -8,6 +8,7 @@ use App\Domains\Asistencia\Services\ImportadorAsistencia;
 use App\Domains\Asistencia\Services\LectorArchivoAsistencia;
 use App\Domains\Asistencia\Services\PlantillaAsistencia;
 use App\Domains\Nomina\Models\PeriodoNomina;
+use App\Domains\Personal\Models\LotePlantilla;
 use App\Models\User;
 use DomainException;
 use Illuminate\Contracts\View\View;
@@ -52,6 +53,11 @@ class ImportacionAsistenciaController
             'columnas' => $this->columnas(),
             'codigos' => CodigoAsistencia::where('activo', true)->orderBy('numero')->get(),
             'maxFilas' => LectorArchivoAsistencia::MAX_FILAS,
+            // 2026-12-21 (A8b): el Excel de RH desde esta página (Web\ImportacionRhController), solo RH.
+            'excelRh' => $u->tienePermiso('asistencia.todas_las_areas'),
+            'excelRhPersonal' => $u->tienePermiso('asistencia.todas_las_areas') && $u->tienePermiso('personal.editar'),
+            'lotesPlantilla' => $u->tienePermiso('personal.editar')
+                ? LotePlantilla::orderByDesc('id')->limit(5)->get(['id', 'nombre_archivo', 'fecha_corte', 'estatus', 'conteos', 'created_at']) : collect(),
         ]);
     }
 
@@ -218,16 +224,17 @@ class ImportacionAsistenciaController
     /** Para la ayuda «Cómo debe venir el archivo». */
     private function columnas(): array
     {
+        // 2026-12-21 (A8b): con los nombres de la hoja Capturas del Excel de RH (la plantilla trae esas columnas). Los nombres
+        // de antes (matricula, codigo, hora_salida…) se siguen leyendo.
         return [
-            ['matricula', true, 'Matrícula, tal como está en el sistema', 'SYN-0001'],
-            ['fecha', true, 'El día: AAAA-MM-DD o DD/MM/AAAA', '2026-12-16'],
-            ['codigo', true, 'La letra o el número del código (tabla de abajo)', 'A'],
-            ['hora_llegada', false, 'Hora de llegada, HH:MM (24 horas)', '09:20'],
-            ['hora_salida', false, 'Hora de salida, HH:MM: con la de llegada se revisa si cumplió su jornada', '16:00'],
-            ['minutos_retardo', false, 'Minutos de retardo (número)', '20'],
-            ['observaciones', false, 'Notas, p. ej. el folio de una incapacidad', 'Folio 123'],
-            ['departamento_id', false, 'Número del área; si va vacío, el área donde está adscrita', ''],
-            ['clave_origen', false, 'Clave única de la fila en tu sistema (evita duplicados); si va vacía se calcula', ''],
+            ['FECHA', true, 'El día: DD/MM/AAAA o AAAA-MM-DD', '16/12/2026'],
+            ['MATRICULA', true, 'Matrícula, tal como está en el sistema', 'SYN-0001'],
+            ['CLAVE o CODIGO', true, 'La letra (CLAVE) o el número (CODIGO) del código; si vienen los dos, deben coincidir', 'R · 10'],
+            ['HORA_LLEGADA', false, 'Hora de llegada, HH:MM (24 horas); para «R»', '09:20'],
+            ['HORA_SALIDA', false, 'Hora de salida (opcional, no viene en el Excel de RH): con la de llegada se revisa la jornada', '16:00'],
+            ['OBSERVACIONES', false, 'Notas, p. ej. el folio de una incapacidad', 'Folio 123'],
+            ['AREA_CAPTURA', false, 'Vacía si captura RH; si captura un área, su nombre', ''],
+            ['NOMBRE, AREA, ESTATUS, CAPTURADO_POR, GUARDADO', false, 'Solo informan (en la plantilla se llenan solas o las pone el sistema): no se guardan', ''],
         ];
     }
 }

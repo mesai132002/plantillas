@@ -5,6 +5,8 @@
       - Áreas (usuario_departamento): las que atiende un jefe de área; «captura» = además puede poner o cambiar registros.
         RH y superadmin no las necesitan: su permiso «asistencia.todas_las_areas» ya les da todas.
       - Contraseña nueva para OTRA cuenta (solo al editar): formulario aparte, borra sus tokens de la API.
+      - 2026-12-18 (A7b): «Matrícula» (para entrar con ella; el correo ya no es obligatorio si hay matrícula) y «Generar contraseña
+        temporal» (se enseña una vez, se cambia al primer ingreso; Web\CuentasController@temporal).
     Candados (no desactivarse, no quitarse superadmin, siempre una superadmin activa): App\Domains\Seguridad\Services\Cuentas.
 --}}
 @extends('layouts.app')
@@ -27,7 +29,7 @@
                 @if($nueva)
                     La persona entra con su correo y la contraseña que pongas aquí; después la cambia en «Mi cuenta».
                 @else
-                    {{ $cuenta->email }} · último acceso: {{ $cuenta->ultimo_acceso_en?->timezone(config('app.timezone'))->format('d/m/Y H:i') ?? 'nunca' }}
+                    {{ collect([$cuenta->email, $cuenta->matricula ? 'matrícula '.$cuenta->matricula : null])->filter()->implode(' · ') }} · último acceso: {{ $cuenta->ultimo_acceso_en?->timezone(config('app.timezone'))->format('d/m/Y H:i') ?? 'nunca' }}
                 @endif
             </p>
         </div>
@@ -43,7 +45,8 @@
         <div class="ui-dos ui-dos-arriba">
             <x-ui.panel titulo="Datos de la cuenta">
                 <x-ui.campo etiqueta="Nombre" nombre="nombre" :valor="$cuenta->nombre" requerido maxlength="255" autocomplete="off" />
-                <x-ui.campo etiqueta="Correo (es el usuario para entrar)" nombre="email" tipo="email" :valor="$cuenta->email" requerido maxlength="255" autocomplete="off" />
+                <x-ui.campo etiqueta="Correo (para entrar)" nombre="email" tipo="email" :valor="$cuenta->email" maxlength="255" autocomplete="off" ayuda="Obligatorio si no tiene matrícula." />
+                <x-ui.campo etiqueta="Matrícula (también sirve para entrar)" nombre="matricula" :valor="$cuenta->matricula" maxlength="30" autocomplete="off" placeholder="SYN-0001" />
                 @if($nueva)
                     <x-ui.campo etiqueta="Contraseña inicial" nombre="password" tipo="password" requerido autocomplete="new-password" ayuda="Mínimo 12 caracteres." />
                     <x-ui.campo etiqueta="Repite la contraseña" nombre="password_confirmation" tipo="password" requerido autocomplete="new-password" />
@@ -105,6 +108,15 @@
                 <x-ui.campo etiqueta="Contraseña nueva" nombre="password" tipo="password" requerido autocomplete="new-password" ayuda="Mínimo 12 caracteres." />
                 <x-ui.campo etiqueta="Repítela" nombre="password_confirmation" tipo="password" requerido autocomplete="new-password" />
                 <button type="submit" class="ui-btn ui-btn-dorado">Poner contraseña nueva</button>
+            </form>
+        </x-ui.panel>
+        <x-ui.panel titulo="Contraseña temporal" class="ui-panel-espacio"
+            :pista="'Se genera una contraseña única que se enseña una sola vez; la persona la cambia al entrar. Vence a los '.\App\Domains\Seguridad\Services\Cuentas::DIAS_TEMPORAL.' días.'">
+            <form method="post" action="{{ route('cuentas.temporal', $cuenta) }}" class="ui-form ui-form-linea"
+                data-confirmar="¿Generar una contraseña temporal para {{ $cuenta->nombre }}? La que tenga deja de servir.">
+                @csrf
+                <button type="submit" class="ui-btn ui-btn-borde">Generar contraseña temporal</button>
+                @if($cuenta->debe_cambiar_contrasena)<x-ui.estatus tipo="pendiente">Tiene una temporal sin cambiar</x-ui.estatus>@endif
             </form>
         </x-ui.panel>
     @endunless

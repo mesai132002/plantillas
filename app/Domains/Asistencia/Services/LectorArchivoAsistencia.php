@@ -5,6 +5,7 @@ namespace App\Domains\Asistencia\Services;
 use DateInterval;
 use DateTimeInterface;
 use DomainException;
+use OpenSpout\Common\Entity\Cell\FormulaCell;
 use OpenSpout\Reader\XLSX\Options as OpcionesXlsx;
 use OpenSpout\Reader\XLSX\Reader as LectorXlsx;
 use Throwable;
@@ -12,7 +13,8 @@ use Throwable;
 /**
  * Lee un archivo de asistencia (CSV o XLSX) y lo deja en filas listas para ImportadorAsistencia (2026-12-16, A3d).
  *
- * Formato PROVISIONAL (sintético) hasta que RH dé los encabezados reales del Excel: la primera fila con datos son los encabezados.
+ * 2026-12-21 (A8): también lee la hoja Capturas del Excel de RH tal cual (MATRICULA, FECHA, CODIGO, CLAVE, HORA_LLEGADA,
+ * OBSERVACIONES, AREA_CAPTURA; NOMBRE, AREA, ESTATUS, CAPTURADO_POR y GUARDADO no se guardan). La primera fila con datos son los encabezados.
  * Los encabezados se reconocen sin importar mayúsculas, acentos, espacios o guiones (ver COLUMNAS: nombre interno => alias).
  * Cuando lleguen los encabezados de RH, basta con agregarlos como alias aquí.
  *   Obligatorias: matricula, fecha, codigo.   Opcionales: departamento_id, hora_llegada, hora_salida, minutos_retardo, observaciones,
@@ -34,7 +36,11 @@ class LectorArchivoAsistencia
         // 2026-12-18 (A7, D7): «matricula» (antes numero_empleado); los encabezados viejos se siguen reconociendo.
         'matricula' => ['matricula', 'numero_empleado', 'numero de empleado', 'num empleado', 'no empleado', 'numero'],
         'fecha' => ['fecha', 'dia'],
-        'codigo' => ['codigo', 'clave', 'codigo de asistencia'],
+        'codigo' => ['codigo', 'codigo de asistencia'],
+        // 2026-12-21 (A8): las columnas de la hoja Capturas de RH. CLAVE es la letra del código (A, F, R…): basta con ella o con
+        // CODIGO; si vienen las dos deben coincidir. AREA_CAPTURA es el NOMBRE del área que capturó (vacía = RH).
+        'letra' => ['clave', 'letra', 'clave del codigo'],
+        'area_captura' => ['area_captura', 'area de captura', 'area que capturo'],
         'departamento_id' => ['departamento_id', 'area_id', 'id area', 'id departamento'],
         'hora_llegada' => ['hora_llegada', 'hora de llegada', 'hora', 'llegada', 'entrada', 'hora de entrada'],
         'hora_salida' => ['hora_salida', 'hora de salida', 'salida'],
@@ -44,6 +50,9 @@ class LectorArchivoAsistencia
     ];
 
     public const OBLIGATORIAS = ['matricula', 'fecha', 'codigo'];
+
+    /** Columnas de la hoja Capturas de RH (y de la plantilla) que solo informan: no se guardan y no se avisa que se ignoraron. */
+    public const INFORMATIVAS = ['nombre', 'area', 'estatus', 'capturado por', 'guardado'];
 
     /**
      * @return array{filas: list<array<string,string>>, columnas: list<string>, ignoradas: list<string>}
@@ -74,11 +83,12 @@ class LectorArchivoAsistencia
                     $interno = $this->columna($titulo);
                     if ($interno !== null && ! in_array($interno, $mapa, true)) {
                         $mapa[$i] = $interno;
-                    } elseif ($titulo !== '') {
+                    } elseif ($titulo !== '' && ! in_array($this->clave($titulo), self::INFORMATIVAS, true)) {
                         $ignoradas[] = $titulo;
                     }
                 }
-                $faltan = array_values(array_diff(self::OBLIGATORIAS, $mapa));
+                $tiene = in_array('letra', $mapa, true) ? [...$mapa, 'codigo'] : $mapa;   // CLAVE sola también sirve de código
+                $faltan = array_values(array_diff(self::OBLIGATORIAS, $tiene));
                 if ($faltan) {
                     throw new DomainException('Al archivo le falta '.(count($faltan) === 1 ? 'la columna ' : 'las columnas ')
                         .$this->lista($faltan).'. La primera fila debe tener los encabezados; descarga la plantilla para ver el formato.');
@@ -92,6 +102,9 @@ class LectorArchivoAsistencia
             $fila = ['_fila' => $numero];
             foreach ($mapa as $i => $interno) {
                 $fila[$interno] = $this->normalizar($interno, $valores[$i] ?? '');
+            }
+            if (($fila['codigo'] ?? '') === '' && ($fila['letra'] ?? '') !== '') {
+                $fila['codigo'] = $fila['letra'];
             }
             $filas[] = $fila;
         }
@@ -156,7 +169,7 @@ class LectorArchivoAsistencia
         if (in_array($columna, ['hora_llegada', 'hora_salida'], true) && preg_match('/^(\d):([0-5]\d)(:[0-5]\d)?$/', $valor)) {
             return '0'.$valor;
         }
-        if ($columna === 'codigo') {
+        if ($columna === 'codigo' || $columna === 'letra') {
             return strtoupper($valor);
         }
 
@@ -243,7 +256,8 @@ class LectorArchivoAsistencia
             $numero = 0;
             foreach ($hoja->getRowIterator() as $renglon) {
                 $numero++;
-                $valores = $renglon->toArray();
+                // 2026-12-21: de una fórmula, su resultado (la plantilla llena NOMBRE, AREA… con fórmulas; sin resultado guardado, vacío).
+                $valores = array_map(fn ($c) => $c instanceof FormulaCell ? $c->getComputedValue() : $c->getValue(), $renglon->cells);
                 if ($valores) {
                     $valores += array_fill(0, max(array_keys($valores)) + 1, null);
                     ksort($valores);

@@ -34,7 +34,7 @@
                     @forelse($cuentas as $c)
                         <tr>
                             <td data-et="Nombre" class="ui-t1"><b>{{ $c->nombre }}</b></td>
-                            <td data-et="Correo">{{ $c->email }}</td>
+                            <td data-et="Correo">{{ $c->email ?? '—' }}@if($c->matricula)<small class="ui-mono">matrícula {{ $c->matricula }}</small>@endif</td>
                             <td data-et="Roles">{{ $c->roles->pluck('nombre')->implode(', ') ?: '—' }}</td>
                             <td data-et="Áreas">{{ $c->departamentos->count() ?: '—' }}</td>
                             <td data-et="Estado">

@@ -12,6 +12,8 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->redirectGuestsTo(fn () => route('entrar'));
         $middleware->redirectUsersTo(fn () => route('tablero'));
         $middleware->web(append: [\App\Http\Middleware\CuentaActiva::class]);
+        // 2026-12-18 (A7b, D15): con contraseña temporal solo se puede ir a «Mi cuenta» a cambiarla.
+        $middleware->web(append: [\App\Http\Middleware\DebeCambiarContrasena::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {})
     ->create();
