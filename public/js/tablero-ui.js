@@ -11,6 +11,10 @@
  *  8. [data-elige] + [data-solo-si="area area_tipo"] (2026-12-16, horarios): enseña solo los campos de la opción elegida.
  *  9. [data-imprimir] (2026-12-18): imprime la página (contraseña temporal).
  * 10. form[data-por-partes] (2026-12-21): sube un archivo grande en pedazos de 1 MB (el Excel de RH; PHP deja subir 2 MB).
+ * 11. form[data-por-pasos] (2026-12-22): carga algo largo por partes, una petición corta por parte, con su avance.
+ * 12. input[data-filtra="#tabla"] (2026-12-22): esconde los renglones de esa tabla o lista que no tienen lo escrito (sin importar acentos ni mayúsculas).
+ * 13. details[data-desplegable] (2026-12-22, x-ui.desplegable): uno abierto a la vez; Esc o tocar fuera lo cierra.
+ * 14. form[data-limite="bytes"] (2026-12-22): avisa si el archivo pesa de más, antes de enviarlo; [data-pasar-a="id"] lo pasa a otro formulario.
  * Sin onclick en el HTML (deja la puerta abierta a una Content-Security-Policy estricta).
  */
 (function () {
@@ -188,6 +192,143 @@
             }
             if (boton) boton.disabled = true;
             enviar(0);
+        });
+    });
+
+    // 11. (2026-12-22) Cargar por partes: form[data-por-pasos]. Repite el mismo POST (Accept: application/json; Web\ImportacionRhController
+    //     @asistenciasAplicar) hasta que responde listo: true y entonces abre su «url». Cada petición carga una parte, así ninguna tarda.
+    //     409 = la anterior sigue trabajando: espera. Si se corta (red, servidor), reintenta; repetir no duplica nada. Se escucha en
+    //     document para que la confirmación (parte 5) vaya primero. Sin JavaScript, el formulario se envía normal.
+    var REINTENTOS = 6;
+    function cargarPorPasos(form) {
+        var avance = form.querySelector('[data-por-pasos-avance]');
+        var estado = form.querySelector('[data-por-pasos-estado]');
+        var barra = form.querySelector('progress');
+        var boton = form.querySelector('button[type=submit]');
+        var fallas = 0;
+        var numero = function (n) { return Number(n).toLocaleString('es-MX'); };
+        function decir(texto) { if (estado) estado.textContent = texto; }
+        function salir(e) { e.preventDefault(); e.returnValue = ''; }
+        function parar(texto) {
+            window.removeEventListener('beforeunload', salir);
+            decir(texto);
+            if (boton) { boton.disabled = false; boton.textContent = 'Seguir cargando'; }
+            form.removeAttribute('data-confirmar');   // ya se confirmó: seguir no vuelve a preguntar
+        }
+        function otraVez(segundos) { setTimeout(paso, segundos * 1000); }
+        function paso() {
+            fetch(form.action, {
+                method: 'POST', credentials: 'same-origin', body: new FormData(form), headers: { 'Accept': 'application/json' }
+            }).then(function (r) {
+                if (r.status === 401 || r.status === 419) { parar('Tu sesión terminó. Vuelve a entrar y abre esta página: sigue donde iba.'); return null; }
+                if (r.status === 403) { parar('Tu cuenta no puede cargar este archivo.'); return null; }
+                if (r.status === 409) { otraVez(3); return null; }
+                if (r.status >= 500) throw new Error('error ' + r.status);
+                return r.json();
+            }).then(function (d) {
+                if (!d) return;
+                if (!d.ok) { parar(d.error || 'La carga se detuvo.'); return; }
+                fallas = 0;
+                if (barra) { barra.max = d.total; barra.value = d.capturas; }
+                if (d.listo) {
+                    window.removeEventListener('beforeunload', salir);
+                    decir('Listo: ' + numero(d.capturas) + ' capturas.');
+                    window.location.assign(d.url);
+                    return;
+                }
+                decir('Cargando… van ' + numero(d.capturas) + ' de ' + numero(d.total) + ' capturas ('
+                    + Math.floor(d.capturas * 100 / Math.max(1, d.total)) + ' %). Deja esta página abierta.');
+                paso();
+            }).catch(function () {
+                fallas++;
+                if (fallas > REINTENTOS) { parar('La carga se detuvo: no hay conexión con el servidor. Lo que ya se cargó está guardado; presiona «Seguir cargando».'); return; }
+                decir('Se perdió la conexión; reintentando (' + fallas + ' de ' + REINTENTOS + ')…');
+                otraVez(Math.min(20, 2 * fallas));
+            });
+        }
+        if (avance) avance.hidden = false;
+        if (boton) boton.disabled = true;
+        decir('Cargando… no cierres esta página.');
+        window.addEventListener('beforeunload', salir);
+        paso();
+    }
+    document.addEventListener('submit', function (e) {
+        var form = e.target.closest('form[data-por-pasos]');
+        if (!form || e.defaultPrevented || !window.fetch) return;
+        e.preventDefault();
+        cargarPorPasos(form);
+    });
+
+    // 12. (2026-12-22) Filtrar una tabla o lista ya pintada (~80 áreas: cuentas/formulario, cierre del día). Enter no envía el formulario. Lo marcado nunca se
+    //     esconde: así no se guarda algo que no se ve.
+    function sinAcentos(t) { return t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+    document.querySelectorAll('input[data-filtra]').forEach(function (entrada) {
+        var filas = document.querySelectorAll(entrada.getAttribute('data-filtra') + ' tbody tr, ' + entrada.getAttribute('data-filtra') + ' > li');
+        entrada.addEventListener('input', function () {
+            var q = sinAcentos(entrada.value.trim());
+            filas.forEach(function (f) { f.hidden = q !== '' && !f.querySelector('input:checked') && sinAcentos(f.textContent).indexOf(q) === -1; });
+        });
+        entrada.addEventListener('keydown', function (e) { if (e.key === 'Enter') e.preventDefault(); });
+    });
+
+    // 13. (2026-12-22) Desplegables. Al enviar un formulario de adentro se recuerda cuál estaba abierto (solo en esta pestaña): al volver
+    //     sale abierto otra vez, para cerrar varias áreas seguidas sin volver a buscarlo.
+    var desplegables = Array.prototype.slice.call(document.querySelectorAll('details[data-desplegable]'));
+    var RECORDAR = 'ui-desplegable';
+    function memoria(hacer) { try { return hacer(window.sessionStorage); } catch (e) { return null; } }
+    desplegables.forEach(function (d) {
+        d.addEventListener('toggle', function () {
+            if (!d.open) return;
+            desplegables.forEach(function (otro) { if (otro !== d) otro.open = false; });
+            var panel = d.querySelector('.ui-desplegable-panel');   // que quepa en lo que queda de pantalla debajo del botón
+            panel.style.maxHeight = telefono.matches ? '' : Math.max(220, window.innerHeight - panel.getBoundingClientRect().top - 14) + 'px';
+        });
+    });
+    if (desplegables.length) {
+        var abierto = memoria(function (m) { var id = m.getItem(RECORDAR); m.removeItem(RECORDAR); return id; });
+        desplegables.forEach(function (d) { if (d.id === abierto) d.open = true; });
+        document.addEventListener('submit', function (e) {
+            var d = e.target.closest('details[data-desplegable]');
+            if (d && !e.defaultPrevented) memoria(function (m) { m.setItem(RECORDAR, d.id); });
+        });
+        document.addEventListener('click', function (e) {
+            if (telefono.matches) return;   // en el teléfono se abren en su lugar, no encima
+            desplegables.forEach(function (d) { if (d.open && !d.contains(e.target)) d.open = false; });
+        });
+        document.addEventListener('keydown', function (e) {
+            if (e.key !== 'Escape') return;
+            desplegables.forEach(function (d) {
+                if (!d.open) return;
+                d.open = false;
+                d.querySelector('summary').focus();
+            });
+        });
+    }
+
+    // 14. (2026-12-22) Archivo demasiado pesado para subirse de una vez (asistencia/importar, «Subir una lista»). Se avisa al elegirlo y no se
+    //     envía; un botón [data-pasar-a] pone ese mismo archivo en el campo del Excel de RH (que lo sube en pedazos, parte 10) y lo envía.
+    document.querySelectorAll('form[data-limite]').forEach(function (form) {
+        var limite = Number(form.getAttribute('data-limite'));
+        var entrada = form.querySelector('input[type=file]');
+        var aviso = form.querySelector('[data-limite-aviso]');
+        function pasado() {
+            var f = entrada.files[0];
+            var si = !!f && limite > 0 && f.size > limite;
+            aviso.hidden = !si;
+            if (si) aviso.querySelector('[data-limite-peso]').textContent = (f.size / 1048576).toFixed(1) + ' MB';
+            return si;
+        }
+        entrada.addEventListener('change', pasado);
+        form.addEventListener('submit', function (e) { if (pasado()) e.preventDefault(); });
+        form.querySelectorAll('[data-pasar-a]').forEach(function (boton) {
+            boton.addEventListener('click', function () {
+                var destino = document.getElementById(boton.getAttribute('data-pasar-a'));
+                if (!destino || !entrada.files.length) return;
+                destino.files = entrada.files;
+                destino.dispatchEvent(new Event('change', { bubbles: true }));
+                destino.form.scrollIntoView({ block: 'center' });
+                destino.form.requestSubmit();
+            });
         });
     });
 })();

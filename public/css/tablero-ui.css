@@ -13,6 +13,7 @@
  *  §21 Asistencia A3c (2026-12-15): cierre del día por área
  *  §22 A3d importar · §23 A3f jornada, horarios, permisos por horas · §24 A6 (2026-12-17): «Lo que falta», permisos y periodos
  *  §25 A7b (2026-12-18): ficha de la persona, contraseña temporal
+ *  §26 Rediseño de Asistencia (2026-12-22): página fija (.ui-fija), x-ui.desplegable; avance de una carga, área a cargo, buscador
  */
 
 /* §1 Variables. Colores del diseño original; cambiar aquí cambia todo. */
@@ -686,3 +687,119 @@ a.ui-calendario-dia:hover { border-color: var(--ui-arena); }
 @media print {
     .ui-menu, .ui-encabezado, .ui-acciones-cabeza, .ui-volver, .ui-btn, nav { display: none !important; }
 }
+
+/* §26 Rediseño de Asistencia (2026-12-22): en escritorio y tableta la página mide lo que la pantalla y solo se desplaza la cuadrícula */
+.ui-as-cabeza { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 10px; }
+.ui-as-cabeza h1 { font-size: 25px; }
+.ui-as-cabeza .ui-sub { margin-top: 1px; }
+.ui-as-cabeza .ui-acciones-cabeza { margin-left: auto; }
+.ui-as-filtros { margin-bottom: 10px; }
+.ui-as-filtros > summary { cursor: pointer; font-weight: 800; font-size: 12px; color: var(--ui-vino); }
+@media (min-width: 721px) { .ui-as-filtros[open] > summary { display: none; } }
+.ui-as-filtros .ui-form-linea { margin: 0; gap: 8px 10px; flex-wrap: wrap; }
+.ui-as-filtros .ui-campo { flex: 1 1 130px; gap: 2px; min-width: 0; }
+.ui-as-filtros .ui-campo:first-child { flex: 1.3 1 170px; }
+.ui-as-filtros .ui-campo input, .ui-as-filtros .ui-campo select { min-height: 38px; padding: 7px 10px; font-size: 13px; }
+.ui-as-filtros .ui-btn { min-height: 38px; }
+
+.ui-fija .ui-foco { display: flex; flex-wrap: wrap; gap: 8px 14px; padding: 8px 14px; margin-bottom: 10px; border-radius: 14px; }
+.ui-fija .ui-foco-dia { gap: 8px; }
+.ui-fija .ui-foco-dia strong { margin-right: 0; }
+.ui-foco-es-hoy { color: #2f5a43; }
+.ui-fija .ui-foco-dia strong { font-size: 16px; }
+.ui-fija .ui-foco-cifras { gap: 4px 10px; font-size: 11.5px; }
+.ui-fija .ui-foco-cifras b { font-size: 15px; margin-right: 1px; }
+.ui-foco-acciones .ui-btn { padding: 8px 11px; min-height: 38px; }
+.ui-fija .ui-foco-flecha { min-width: 38px; min-height: 38px; padding: 6px 10px; }
+.ui-foco-acciones { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ui-foco-acciones form { margin: 0; }
+
+.ui-as-lista { padding: 12px 14px 8px; border-radius: 14px; }
+.ui-as-lista-cabeza { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-bottom: 8px; }
+.ui-as-lista-cabeza h2 { font-size: 17px; }
+.ui-as-lista-cabeza .ui-desplegable { margin-left: auto; }
+.ui-as-lista-cabeza .ui-paginacion { margin: 0; gap: 8px; font-size: 11.5px; }
+.ui-as-lista-cabeza .ui-btn { min-height: 34px; padding: 6px 11px; }
+.ui-as-cifras { list-style: none; display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0; padding: 0; font-size: 12px; color: var(--ui-gris); }
+.ui-as-cifras b { color: var(--ui-vino); font-size: 14px; }
+.ui-as-cifras .ui-as-alerta, .ui-as-cifras .ui-as-alerta b { color: #8a1230; }
+.ui-as-pie { margin-top: 6px; font-size: 11px; color: var(--ui-gris); }
+.ui-fija .ui-cuadricula th, .ui-fija .ui-cuadricula td { padding-top: 4px; padding-bottom: 4px; }
+
+/* x-ui.desplegable */
+.ui-desplegable { position: relative; }
+.ui-desplegable > summary { list-style: none; user-select: none; }
+.ui-desplegable > summary::-webkit-details-marker { display: none; }
+.ui-desplegable-flecha { color: var(--ui-vino); line-height: 1; transition: transform .15s ease; }
+.ui-desplegable[open] > summary { border-color: var(--ui-vino); background: var(--ui-vino-claro); }
+.ui-desplegable[open] .ui-desplegable-flecha { transform: rotate(180deg); }
+.ui-desplegable-panel {
+    position: absolute; top: calc(100% + 6px); left: 0; z-index: 15; width: min(620px, 74vw); max-height: min(62vh, 560px); overflow-y: auto;
+    padding: 16px; background: #fff; border: 1px solid var(--ui-linea); border-radius: 14px; box-shadow: 0 18px 46px #3f182d33;
+}
+.ui-desplegable-derecha .ui-desplegable-panel { left: auto; right: 0; }
+.ui-desplegable-panel h2 { font-size: 16px; }
+.ui-desplegable-panel > .ui-pista { margin-bottom: 10px; font-size: 11px; }
+.ui-desplegable-panel .ui-pendientes { margin: 0; padding: 0; border: 0; background: none; }
+.ui-desplegable-panel .ui-cierres { list-style: none; margin: 0; padding: 0; border: 0; display: grid; gap: 6px; }
+.ui-desplegable-panel .ui-cierres li[hidden], .ui-tabla tr[hidden] { display: none; }
+.ui-desplegable-panel .ui-leyenda-estados { margin-bottom: 10px; }
+.ui-buscador { max-width: 340px; margin-bottom: 10px; }
+
+/* La página fija: con pantallas muy bajas (un celular acostado) se desplaza como las demás */
+@media screen and (min-width: 721px) and (min-height: 560px) {
+    .ui-fija .ui-principal { height: 100vh; height: 100dvh; }
+    .ui-fija .ui-encabezado { height: 56px; flex: none; }
+    .ui-fija .ui-pie { display: none; }
+    .ui-fija .ui-contenido { max-width: none; padding: 14px 24px; display: flex; flex-direction: column; min-height: 0; }
+    .ui-fija .ui-contenido > * { flex: none; }
+    .ui-fija .ui-contenido > .ui-mensaje { margin-bottom: 10px; padding: 8px 12px; }
+    .ui-fija .ui-contenido > .ui-as-lista { flex: 1 1 0; min-height: 220px; display: flex; flex-direction: column; }
+    .ui-fija .ui-cuadricula-caja { flex: 1 1 0; min-height: 0; max-height: none; }
+}
+@media (max-width: 1100px) and (min-width: 721px) {
+    .ui-fija .ui-contenido { padding: 12px 16px; }
+    .ui-as-cabeza .ui-acciones-cabeza .ui-btn { padding: 8px 10px; }
+}
+@media (max-width: 720px) {
+    .ui-as-cabeza { align-items: flex-start; }
+    .ui-fija .ui-foco-dia { width: 100%; }
+    .ui-as-cabeza .ui-desplegable, .ui-as-lista-cabeza .ui-desplegable, .ui-foco-acciones, .ui-foco-acciones .ui-desplegable, .ui-foco-acciones form { width: 100%; margin-left: 0; }
+    .ui-desplegable > summary { width: 100%; justify-content: space-between; }
+    .ui-desplegable > summary .ui-estatus { margin-left: auto; }
+    .ui-desplegable-panel, .ui-desplegable-derecha .ui-desplegable-panel { position: static; width: 100%; max-height: none; margin-top: 8px; padding: 12px; box-shadow: none; }
+    .ui-as-cabeza .ui-acciones-cabeza { display: grid; grid-template-columns: 1fr 1fr; }
+    .ui-as-filtros { border: 1px solid var(--ui-linea); border-radius: 12px; background: #fff; padding: 0 12px; }
+    .ui-as-filtros > summary { display: block; padding: 11px 0; font-weight: 800; font-size: 12px; color: var(--ui-vino); cursor: pointer; }
+    .ui-as-filtros > summary small { font-weight: 600; color: var(--ui-gris); }
+    .ui-as-filtros .ui-form-linea { padding-bottom: 12px; }
+    .ui-as-filtros .ui-campo, .ui-as-filtros .ui-campo:first-child { flex: 1 1 100%; }
+    .ui-as-lista { padding: 12px; }
+    .ui-as-lista-cabeza .ui-paginacion { width: 100%; justify-content: space-between; }
+    .ui-buscador { max-width: none; }
+}
+@media print {
+    .ui-as-filtros, .ui-desplegable { display: none !important; }
+}
+
+/* Avance de una carga por partes (importar-rh-asistencias, form[data-por-pasos]) */
+.ui-nota-tabla { margin: -8px 0 12px; }
+.ui-avance { display: grid; gap: 6px; }
+.ui-avance[hidden] { display: none; }
+.ui-avance p { font-size: 12px; font-weight: 700; color: var(--ui-vino); }
+.ui-avance progress { appearance: none; width: 100%; height: 12px; border: 0; border-radius: 8px; background: var(--ui-vino-claro); overflow: hidden; }
+.ui-avance progress::-webkit-progress-bar { background: var(--ui-vino-claro); }
+.ui-avance progress::-webkit-progress-value { background: var(--ui-vino); border-radius: 8px; transition: width .3s ease; }
+.ui-avance progress::-moz-progress-bar { background: var(--ui-vino); border-radius: 8px; }
+
+/* Cuentas → Editar: «Área a cargo» */
+.ui-panel-bajo { margin-bottom: 17px; }
+.ui-panel-bajo .ui-form-linea { margin-bottom: 0; }
+.ui-area-actual { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 6px; font-size: 13px; }
+.ui-area-actual small { color: var(--ui-gris); }
+
+/* Importar (2026-12-22): el Excel de RH primero; aviso de archivo muy pesado */
+.ui-importar-rh { margin-bottom: 17px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
+.ui-limite { display: grid; gap: 8px; }
+.ui-limite[hidden] { display: none; }
+.ui-limite-botones { display: flex; flex-wrap: wrap; gap: 8px; }

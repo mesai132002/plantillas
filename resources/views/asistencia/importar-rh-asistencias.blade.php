@@ -1,10 +1,13 @@
 {{--
     Excel de RH: actualizar las asistencias (2026-12-21, A8b). GET /asistencia/importar/rh/asistencias/{subida}
     → Web\ImportacionRhController@asistencias (asistencia.importar + ver todas las áreas).
-    Datos: $subida (id), $revision (nombre, hash, fechas [primera, última], resumen = CargaCapturasRh::cargar(soloRevisar)),
-    $resultado (lo mismo ya cargado, o null), $nuevas (capturas por cargar), $puedeAplicar, $urlAsistencia.
-    Antes: cuántas son nuevas por mes, cuántas ya estaban y cuáles se apartan con su porqué + Cargar (POST .rh.asistencias.aplicar)
-    / Descartar (POST .rh.asistencias.descartar). Después: cada mes con lo que pasó y «Ver en la asistencia».
+    2026-12-22: la revisión compara el Excel con lo que hay y enseña solo las DIFERENCIAS; la carga va por partes, con su avance.
+    Datos: $subida (id) · $revision: nombre, fechas [primera, última], partes, resumen (CargaCapturasRh::preparar; en «grupos», por mes
+    y por quién capturó: nuevas, cambian, choques, filas) · $progreso (a medias: hechas, capturas, mes; o null) · $resultado (lotes por
+    mes, faltaron; o null) · $nuevas, $cambian, $choques, $porCargar · $puedeAplicar · $urlAsistencia.
+    Antes: qué es nuevo, qué cambia (antes → ahora) y qué se aparta con su porqué + Cargar (POST .rh.asistencias.aplicar; con
+    JavaScript, form[data-por-pasos]: public/js/tablero-ui.js, parte 11, una petición por parte) / Descartar (POST .descartar).
+    A medias: hasta dónde llegó y «Seguir cargando». Después: cada mes con lo que pasó y «Ver en la asistencia».
 --}}
 @extends('layouts.app')
 
@@ -14,6 +17,11 @@
     $r = $revision['resumen'];
     $fecha = fn (?string $f) => $f ? \Carbon\Carbon::parse($f)->format('d/m/Y') : '—';
     $quien = fn (string $fuente) => $fuente === 'rh' ? 'RH' : 'Un área';
+    $cuantas = fn (int $n, string $una, string $varias) => $n > 0 ? number_format($n).' '.($n === 1 ? $una : $varias) : null;
+    $que = collect([$cuantas($nuevas, 'captura nueva', 'capturas nuevas'), $cuantas($cambian, 'cambio', 'cambios'),
+        $cuantas($choques, 'choque con RH', 'choques con RH')])->filter()->join(', ', ' y ');
+    $hechas = $progreso['capturas'] ?? 0;
+    $porciento = $porCargar > 0 ? (int) floor($hechas * 100 / $porCargar) : 0;
 @endphp
 
 @section('contenido')
@@ -21,30 +29,32 @@
         <div>
             <p class="ui-volver"><a class="ui-enlace" href="{{ route('asistencia.importar') }}">← Importar</a></p>
             <h1>Actualizar las asistencias
-                @if($resultado)<x-ui.estatus tipo="ok">Cargado</x-ui.estatus>@else<x-ui.estatus tipo="pendiente">Revisado, sin cargar</x-ui.estatus>@endif</h1>
+                @if($resultado)<x-ui.estatus tipo="ok">Cargado</x-ui.estatus>
+                @elseif($progreso)<x-ui.estatus tipo="revision">A medias</x-ui.estatus>
+                @else<x-ui.estatus tipo="pendiente">Revisado, sin cargar</x-ui.estatus>@endif</h1>
             <p class="ui-sub">{{ $revision['nombre'] }} · hoja Capturas · del {{ $fecha($revision['fechas'][0] ?? null) }} al {{ $fecha($revision['fechas'][1] ?? null) }}
                 · {{ number_format($r['total']) }} capturas</p>
         </div>
     </div>
 
-    <x-ui.pasos-importar :paso="$resultado ? 3 : ($nuevas > 0 ? 3 : 2)" :hecho="(bool) $resultado" />
+    <x-ui.pasos-importar :paso="$resultado || $porCargar > 0 ? 3 : 2" :hecho="(bool) $resultado" aplicar="Por partes, con avance" />
 
     @if($resultado)
-        @php $cargadas = array_sum(array_column($resultado['lotes'], 'aplicadas')); @endphp
+        @php $total = fn (string $campo) => array_sum(array_column($resultado['lotes'], $campo)); @endphp
         <x-ui.panel titulo="Cargado" pista="Lo cargado queda «por validar»: «Lo que falta», en la asistencia, dice qué validar y cerrar.">
             <ul class="ui-efectos">
-                <li class="ui-efecto-nuevo"><b>{{ number_format($cargadas) }}</b> capturas nuevas</li>
-                @if(array_sum(array_column($resultado['lotes'], 'duplicadas')))<li class="ui-efecto-igual"><b>{{ number_format(array_sum(array_column($resultado['lotes'], 'duplicadas'))) }}</b> ya estaban así</li>@endif
-                @if(array_sum(array_column($resultado['lotes'], 'conflictos')))<li class="ui-efecto-rh_gana"><b>{{ number_format(array_sum(array_column($resultado['lotes'], 'conflictos'))) }}</b> choques RH / área (gana RH)</li>@endif
+                <li class="ui-efecto-nuevo"><b>{{ number_format($total('aplicadas')) }}</b> capturas cargadas</li>
+                @if($total('duplicadas'))<li class="ui-efecto-igual"><b>{{ number_format($total('duplicadas')) }}</b> ya estaban así</li>@endif
+                @if($total('conflictos'))<li class="ui-efecto-rh_gana"><b>{{ number_format($total('conflictos')) }}</b> choques RH / área (gana RH)</li>@endif
             </ul>
             <div class="ui-tabla-caja">
                 <table class="ui-tabla ui-tabla-corta">
-                    <thead><tr><th scope="col">Mes</th><th scope="col">Capturó</th><th scope="col">Filas</th><th scope="col">Resultado</th><th scope="col">Cargadas</th></tr></thead>
+                    <thead><tr><th scope="col">Mes</th><th scope="col">Capturó</th><th scope="col">Capturas</th><th scope="col">Resultado</th><th scope="col">Cargadas</th></tr></thead>
                     <tbody>
                         @foreach($resultado['lotes'] as $l)
-                            <tr><td data-et="Mes">{{ $l['mes'] }}</td><td data-et="Capturó">{{ $quien($l['fuente']) }}</td><td data-et="Filas">{{ number_format($l['filas']) }}</td>
-                                <td data-et="Resultado"><x-ui.estatus :tipo="$l['estatus'] === 'aplicado' ? 'ok' : 'revision'">{{ $l['estatus'] === 'aplicado' ? 'Cargado' : ucfirst($l['estatus']) }}</x-ui.estatus>
-                                    @if($l['id'])<a class="ui-enlace" href="{{ route('asistencia.importar.lote', $l['id']) }}">lote #{{ $l['id'] }}</a>@endif</td>
+                            <tr><td data-et="Mes">{{ $l['mes'] }}</td><td data-et="Capturó">{{ $quien($l['fuente']) }}</td><td data-et="Capturas">{{ number_format($l['filas']) }}</td>
+                                <td data-et="Resultado"><x-ui.estatus :tipo="$l['errores'] ? 'revision' : 'ok'">{{ $l['errores'] ? 'Faltó una parte' : 'Cargado' }}</x-ui.estatus>
+                                    @foreach($l['rechazados'] as $lote)<a class="ui-enlace" href="{{ route('asistencia.importar.lote', $lote) }}">lote #{{ $lote }}</a> @endforeach</td>
                                 <td data-et="Cargadas">{{ number_format($l['aplicadas']) }}</td></tr>
                             @foreach($l['errores'] as $e)
                                 <tr><td colspan="5" class="ui-cierre-falta">{{ $e }}</td></tr>
@@ -58,38 +68,66 @@
             @endif
         </x-ui.panel>
     @else
-        <x-ui.panel :titulo="$nuevas > 0 ? 'Qué se va a cargar' : 'No hay nada nuevo'"
+        <x-ui.panel :titulo="$porCargar > 0 ? 'Qué se va a cargar' : 'No hay nada nuevo'"
             :pista="number_format($r['ya_cargadas']).' ya estaban en el sistema y no se repiten.'">
-            @if($r['lotes'])
+            @if($r['corregidas_aqui'])
+                <p class="ui-pista ui-nota-tabla">{{ number_format($r['corregidas_aqui']) }} {{ $r['corregidas_aqui'] === 1 ? 'se corrigió' : 'se corrigieron' }} en el sistema
+                    después de cargarse: se {{ $r['corregidas_aqui'] === 1 ? 'queda' : 'quedan' }} como {{ $r['corregidas_aqui'] === 1 ? 'está' : 'están' }}.</p>
+            @endif
+            @if($r['grupos'])
                 <div class="ui-tabla-caja">
                     <table class="ui-tabla ui-tabla-corta">
-                        <thead><tr><th scope="col">Mes</th><th scope="col">Capturó</th><th scope="col">Capturas nuevas</th></tr></thead>
+                        <thead><tr><th scope="col">Mes</th><th scope="col">Capturó</th><th scope="col">Nuevas</th><th scope="col">Cambian</th><th scope="col">Choques (gana RH)</th></tr></thead>
                         <tbody>
-                            @foreach($r['lotes'] as $l)
-                                <tr><td data-et="Mes">{{ $l['mes'] }}</td><td data-et="Capturó">{{ $quien($l['fuente']) }}</td><td data-et="Nuevas">{{ number_format($l['filas']) }}</td></tr>
+                            @foreach($r['grupos'] as $g)
+                                <tr><td data-et="Mes">{{ $g['mes'] }}</td><td data-et="Capturó">{{ $quien($g['fuente']) }}</td><td data-et="Nuevas">{{ number_format($g['nuevas']) }}</td>
+                                    <td data-et="Cambian">{{ number_format($g['cambian']) }}</td><td data-et="Choques (gana RH)">{{ number_format($g['choques']) }}</td></tr>
                             @endforeach
                         </tbody>
                     </table>
                 </div>
             @else
-                <p class="ui-vacio">Todas las capturas de este archivo ya están en el sistema.</p>
+                <p class="ui-vacio">Todo lo que se puede cargar de este archivo ya está en el sistema.</p>
             @endif
+
             @if($puedeAplicar)
-                <form method="post" action="{{ route('asistencia.importar.rh.asistencias.aplicar', $subida) }}" class="ui-form ui-importar-aplicar"
-                    data-confirmar="¿Cargar {{ number_format($nuevas) }} capturas nuevas? Quedan por validar.">
+                <form method="post" action="{{ route('asistencia.importar.rh.asistencias.aplicar', $subida) }}" class="ui-form ui-importar-aplicar" data-por-pasos
+                    @unless($progreso) data-confirmar="¿Cargar {{ $que }}? Todo queda por validar." @endunless>
                     @csrf
+                    <div class="ui-avance" data-por-pasos-avance @unless($progreso) hidden @endunless>
+                        <progress max="{{ $porCargar }}" value="{{ $hechas }}" aria-label="Avance de la carga">{{ $porciento }} %</progress>
+                        <p data-por-pasos-estado role="status" aria-live="polite">Van {{ number_format($hechas) }} de {{ number_format($porCargar) }} capturas ({{ $porciento }} %).</p>
+                    </div>
                     <div class="ui-importar-botones">
-                        <button type="submit" class="ui-btn ui-btn-vino">Cargar {{ number_format($nuevas) }} {{ $nuevas === 1 ? 'captura nueva' : 'capturas nuevas' }}</button>
-                        <small class="ui-campo-ayuda">Un lote por mes, cada uno todo o nada. Si son muchas, puede tardar unos minutos.</small>
+                        <button type="submit" class="ui-btn ui-btn-vino">{{ $progreso ? 'Seguir cargando' : 'Cargar '.$que }}</button>
+                        <small class="ui-campo-ayuda">Se carga por partes y se ve el avance. Deja la página abierta; si se corta, se sigue donde iba y nada se repite.</small>
                     </div>
                 </form>
             @endif
             <form method="post" action="{{ route('asistencia.importar.rh.asistencias.descartar', $subida) }}" class="ui-importar-descartar"
-                data-confirmar="¿Descartar este archivo? No se carga nada.">
+                data-confirmar="{{ $progreso ? '¿Dejar de cargar este archivo? Lo que ya se cargó se queda.' : '¿Descartar este archivo? No se carga nada.' }}">
                 @csrf
-                <button type="submit" class="ui-btn ui-btn-borde ui-btn-peligro">Descartar</button>
+                <button type="submit" class="ui-btn ui-btn-borde ui-btn-peligro">{{ $progreso ? 'Dejar de cargar' : 'Descartar' }}</button>
             </form>
         </x-ui.panel>
+
+        @if($r['cambios'])
+            <x-ui.panel titulo="Días que cambian" class="ui-panel-espacio"
+                :pista="($cambian > count($r['cambios']) ? 'Los primeros '.count($r['cambios']).' de '.number_format($cambian).'. ' : '').'Lo de antes queda en el historial de cada día; lo que estaba validado se vuelve a validar.'">
+                <div class="ui-tabla-caja ui-caja-alta">
+                    <table class="ui-tabla ui-tabla-corta">
+                        <thead><tr><th scope="col">Fila</th><th scope="col">Matrícula</th><th scope="col">Día</th><th scope="col">Hoy dice</th><th scope="col">El Excel dice</th></tr></thead>
+                        <tbody>
+                            @foreach($r['cambios'] as $c)
+                                <tr><td data-et="Fila">{{ $c['fila'] }}</td><td data-et="Matrícula" class="ui-mono">{{ $c['matricula'] }}</td><td data-et="Día">{{ $fecha($c['fecha']) }}</td>
+                                    <td data-et="Hoy dice"><span>{{ $c['antes'] }} <small class="ui-gris">({{ ['rh' => 'RH', 'area' => 'área', 'reloj' => 'reloj', 'sistema' => 'sistema'][$c['fuente']] ?? $c['fuente'] }}{{ $c['validado'] ? ', validado' : '' }})</small></span></td>
+                                    <td data-et="El Excel dice"><b>{{ $c['ahora'] }}</b></td></tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            </x-ui.panel>
+        @endif
     @endif
 
     @if($r['apartadas'])
@@ -99,7 +137,7 @@
                     <li><b>{{ number_format($n) }}</b> · {{ $porQue }}</li>
                 @endforeach
             </ul>
-            <details class="ui-plegable">
+            <details class="ui-plegable ui-panel-espacio">
                 <summary><span><b>Ejemplos</b><small>Hoja Capturas, renglón del Excel</small></span><span class="ui-plegable-flecha" aria-hidden="true">⌄</span></summary>
                 <ul class="ui-importar-notas">@foreach($r['ejemplos'] as $e)<li>{{ $e }}</li>@endforeach</ul>
             </details>

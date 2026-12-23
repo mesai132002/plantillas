@@ -27,9 +27,12 @@ use OpenSpout\Writer\XLSX\Writer;
 /**
  * La plantilla de Excel para registrar asistencia (2026-12-16, A3f; Ivan pidió listas desplegables y estilo en vez de un CSV «plano»).
  * 2026-12-21 (A8b, Ivan: «un xlsx con las columnas del Excel de RH para que solo registren asistencia y lo carguen»): la hoja
- * «Capturas» tiene las MISMAS 12 columnas y el mismo orden que la hoja Capturas del Excel de RH (ENCABEZADOS). Se llenan FECHA,
+ * «Capturas» tiene las 12 columnas de la hoja Capturas del Excel de RH, en el mismo orden (ENCABEZADOS). Se llenan FECHA,
  * MATRICULA, CLAVE, HORA_LLEGADA (solo «R»), OBSERVACIONES y, si captura un área, AREA_CAPTURA. NOMBRE, AREA, CODIGO y ESTATUS
  * salen solas con fórmulas (de la matrícula y de la clave); CAPTURADO_POR y GUARDADO las pone el sistema (se dejan vacías).
+ *
+ * 2026-12-22 (Ivan): columna fija HORA_SALIDA, la 13.ª. Va al final y no junto a HORA_LLEGADA para que las 12 de RH sigan en su lugar
+ * (se puede pegar un pedazo de su Excel). El Excel de RH no la trae; si viene, se lee.
  *
  * Hojas:
  *   Capturas       la que se llena y se sube. Encabezado guinda fijo; listas de matrícula (las personas de tus áreas), clave,
@@ -48,7 +51,7 @@ class PlantillaAsistencia
     private const VINO = '5C113C';
 
     public const ENCABEZADOS = ['FECHA', 'MATRICULA', 'NOMBRE', 'AREA', 'CODIGO', 'CLAVE', 'ESTATUS', 'HORA_LLEGADA', 'OBSERVACIONES',
-        'CAPTURADO_POR', 'AREA_CAPTURA', 'GUARDADO'];
+        'CAPTURADO_POR', 'AREA_CAPTURA', 'GUARDADO', 'HORA_SALIDA'];
 
     /** Escribe la plantilla en un archivo temporal y regresa su ruta. */
     public function xlsx(User $u): string
@@ -87,6 +90,9 @@ class PlantillaAsistencia
         $opciones->addValidation(7, 2, 7, $ultima, new ListValidationRule(new CellReference(9, 2, 9, count($horas) + 1, true, 'Listas')),
             $ayuda('HORA_LLEGADA', 'Solo para «R»: la hora en que llegó, como 09:20 (24 horas).',
                 'No está en la lista: si es una hora válida (HH:MM), acéptala.', ErrorStyle::Information));
+        $opciones->addValidation(12, 2, 12, $ultima, new ListValidationRule(new CellReference(9, 2, 9, count($horas) + 1, true, 'Listas')),
+            $ayuda('HORA_SALIDA', 'Opcional: la hora en que salió, como 16:00 (24 horas). Con la de llegada se revisa si cumplió su jornada.',
+                'No está en la lista: si es una hora válida (HH:MM), acéptala.', ErrorStyle::Information));
         if ($areas !== []) {
             $opciones->addValidation(10, 2, 10, $ultima, new ListValidationRule(new CellReference(8, 2, 8, count($areas) + 1, true, 'Listas')),
                 $ayuda('AREA_CAPTURA', 'Vacía si captura RH. Si captura un área, el nombre de esa área.', 'Elige un área de la lista.'));
@@ -107,7 +113,7 @@ class PlantillaAsistencia
         $hoja = $escritor->getCurrentSheet();
         $hoja->setName('Capturas');
         $hoja->setSheetView(new SheetView(freezeRow: 2));
-        foreach ([1 => 13, 2 => 16, 3 => 36, 4 => 30, 5 => 9, 6 => 9, 7 => 22, 8 => 15, 9 => 34, 10 => 16, 11 => 28, 12 => 14] as $col => $ancho) {
+        foreach ([1 => 13, 2 => 16, 3 => 36, 4 => 30, 5 => 9, 6 => 9, 7 => 22, 8 => 15, 9 => 34, 10 => 16, 11 => 28, 12 => 14, 13 => 15] as $col => $ancho) {
             $hoja->setColumnWidth($ancho, $col);
         }
         $escritor->addRow(Row::fromValuesWithStyle(self::ENCABEZADOS, $titulo, 30));
@@ -115,7 +121,7 @@ class PlantillaAsistencia
         for ($n = 2; $n <= $ultima; $n++) {
             $persona = fn (int $col) => "=IF(\$B{$n}=\"\",\"\",IFERROR(VLOOKUP(\$B{$n}&\"\",Listas!\$A:\$C,{$col},FALSE),\"\"))";
             $codigo = fn (int $col) => "=IF(\$F{$n}=\"\",\"\",IFERROR(VLOOKUP(\$F{$n},Listas!\$E:\$G,{$col},FALSE),\"\"))";
-            $escritor->addRow(Row::fromValuesWithStyles(['', '', $persona(2), $persona(3), $codigo(2), '', $codigo(3), '', '', '', '', ''], $grises));
+            $escritor->addRow(Row::fromValuesWithStyles(['', '', $persona(2), $persona(3), $codigo(2), '', $codigo(3), '', '', '', '', '', ''], $grises));
         }
 
         // 2. Instrucciones
@@ -124,12 +130,12 @@ class PlantillaAsistencia
         $hoja->setColumnWidth(120, 1);
         $escritor->addRow(Row::fromValuesWithStyle(['Cómo llenar la plantilla de asistencia'], $subtitulo, 24));
         foreach ([
-            '1. Llena la hoja «Capturas»: un renglón por persona y día. Tiene las mismas columnas que la hoja Capturas del Excel de RH; no cambies los encabezados.',
+            '1. Llena la hoja «Capturas»: un renglón por persona y día. Tiene las columnas de la hoja Capturas del Excel de RH y, al final, HORA_SALIDA; no cambies los encabezados.',
             '2. Escribe FECHA (16/12/2026), MATRICULA y CLAVE (la letra del código: A, F, R…). Son obligatorias.',
             '3. NOMBRE, AREA, CODIGO y ESTATUS se llenan solos (columnas en gris). Si NOMBRE queda vacío, esa matrícula no está en tus áreas.',
             '4. HORA_LLEGADA solo para «R» (retardo), en formato de 24 horas: 09:20. OBSERVACIONES: folio del justificante, oficio, etc.',
             '5. AREA_CAPTURA: vacía si captura RH; si captura un área, el nombre de esa área (de la lista). CAPTURADO_POR y GUARDADO déjalas vacías: las pone el sistema.',
-            '6. ¿También la hora de salida? Agrega al final una columna HORA_SALIDA (opcional): con las dos horas, la pantalla revisa si cumplió su jornada.',
+            '6. HORA_SALIDA (la última columna) es opcional, en formato de 24 horas: 16:00. Con las dos horas, la pantalla revisa si cumplió su jornada.',
             '7. Guarda el archivo y súbelo en Asistencia → Importar archivo. Primero se revisa; nada cambia hasta que tú lo aplicas.',
             'Se leen solo los valores de la hoja «Capturas»: puedes cambiar colores o anchos sin problema. Si un renglón tiene un error, la pantalla dice cuál y por qué.',
         ] as $linea) {
@@ -138,7 +144,7 @@ class PlantillaAsistencia
         $escritor->addRow(Row::fromValues(['']));
         $escritor->addRow(Row::fromValuesWithStyle(['Ejemplo de un renglón (datos inventados):'], $subtitulo));
         $escritor->addRow(Row::fromValuesWithStyle([implode('  |  ', self::ENCABEZADOS)], $titulo));
-        $escritor->addRow(Row::fromValues(['16/12/2026  |  SYN-0001  |  PERSONA SINTETICA 01  |  ÁREA DEMO A  |  10  |  R  |  Retardo  |  09:20  |  Tráfico en la avenida  |    |    |  '],
+        $escritor->addRow(Row::fromValues(['16/12/2026  |  SYN-0001  |  PERSONA SINTETICA 01  |  ÁREA DEMO A  |  10  |  R  |  Retardo  |  09:20  |  Tráfico en la avenida  |    |    |    |  16:00'],
             detectFormulas: false));
 
         // 3. Códigos

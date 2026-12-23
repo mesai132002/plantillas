@@ -107,6 +107,30 @@ class Cuentas
         });
     }
 
+    /**
+     * Cambia un área por otra (2026-12-22; Alejandro: «si se registró mal») o, con $de = null, le asigna una más. Conserva si podía
+     * capturar. Vale desde su siguiente página. Lo que ya capturó en el área anterior no se mueve (queda en el historial con su nombre).
+     */
+    public function cambiarArea(User $u, ?int $de, int $a): void
+    {
+        DB::transaction(function () use ($u, $de, $a) {
+            User::whereKey($u->id)->lockForUpdate()->first();
+            $hoy = $u->departamentos()->get()->mapWithKeys(fn ($d) => [$d->id => (bool) $d->pivot->puede_capturar])->all();
+            if ($de !== null && ! array_key_exists($de, $hoy)) {
+                throw ValidationException::withMessages(['area_de' => 'Esa cuenta ya no atiende el área que querías cambiar: recarga la página.']);
+            }
+            if (array_key_exists($a, $hoy)) {
+                throw ValidationException::withMessages(['area_a' => 'Esa cuenta ya atiende esa área.']);
+            }
+            $captura = $de !== null ? $hoy[$de] : $u->tienePermiso('asistencia.capturar');
+            if ($de !== null) {
+                $u->departamentos()->detach($de);
+            }
+            $u->departamentos()->attach($a, ['puede_capturar' => $captura]);
+            $this->bitacora->registrar('usuario.area_cambiada', 'usuario', $u->id, ['de' => $de, 'a' => $a, 'puede_capturar' => $captura]);
+        });
+    }
+
     /** El superadmin (permiso usuarios.gestionar) le pone una contraseña nueva a otra cuenta. */
     public function restablecerContrasena(User $u, string $nueva): void
     {

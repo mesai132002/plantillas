@@ -92,6 +92,29 @@ class AdministracionWebTest extends TestCase
         $this->assertSame(1, EventoBitacora::where('accion', 'usuario.actualizado')->where('entidad_id', (string) $nuevo->id)->count());
     }
 
+    public function test_el_superadmin_cambia_el_area_mal_registrada_de_un_jefe(): void
+    {
+        $admin = $this->usuarioCon(['usuarios.gestionar']);
+        [$mal, $bien, $otra] = [$this->area('A1'), $this->area('A2'), $this->area('A3')];
+        $jefe = $this->usuarioCon(['asistencia.ver', 'asistencia.capturar'], [$mal]);
+
+        $this->actingAs($admin)->get("/administracion/cuentas/{$jefe->id}/editar")->assertOk()
+            ->assertSee('Área a cargo')->assertSee('Cambiar área')->assertSee($mal->nombre);
+        $this->put("/administracion/cuentas/{$jefe->id}/area", ['area_de' => $mal->id, 'area_a' => $bien->id])
+            ->assertRedirect(route('cuentas.edit', $jefe))->assertSessionHas('estado');
+        $this->assertSame([$bien->id], $jefe->departamentos()->pluck('departamentos.id')->all());
+        $this->assertTrue($jefe->puedeAtenderDepartamento($bien->id, true), 'Conserva si podía capturar.');
+        $this->assertEquals(['de' => $mal->id, 'a' => $bien->id, 'puede_capturar' => true],
+            EventoBitacora::where('accion', 'usuario.area_cambiada')->where('entidad_id', (string) $jefe->id)->sole()->datos);
+
+        // Página vieja (ya no atiende esa área), área repetida o que no existe: no cambia nada.
+        $this->put("/administracion/cuentas/{$jefe->id}/area", ['area_de' => $mal->id, 'area_a' => $otra->id])->assertSessionHasErrors('area_de');
+        $this->put("/administracion/cuentas/{$jefe->id}/area", ['area_de' => $bien->id, 'area_a' => $bien->id])->assertSessionHasErrors('area_a');
+        $this->put("/administracion/cuentas/{$jefe->id}/area", ['area_de' => $bien->id, 'area_a' => 999999])->assertSessionHasErrors('area_a');
+        $this->actingAs($jefe)->put("/administracion/cuentas/{$jefe->id}/area", ['area_de' => $bien->id, 'area_a' => $otra->id])->assertForbidden();
+        $this->assertSame([$bien->id], $jefe->departamentos()->pluck('departamentos.id')->all());
+    }
+
     public function test_contrasena_nueva_para_otra_cuenta_borra_sus_tokens_y_no_queda_en_la_bitacora(): void
     {
         $admin = $this->usuarioCon(['usuarios.gestionar']);

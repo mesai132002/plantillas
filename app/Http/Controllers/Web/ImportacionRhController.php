@@ -3,10 +3,12 @@
 namespace App\Http\Controllers\Web;
 
 use App\Domains\Nomina\Models\PeriodoNomina;
+use App\Domains\Personal\Models\Empleado;
 use App\Domains\Personal\Models\LotePlantilla;
 use App\Domains\Personal\Services\CargaCapturasRh;
 use App\Domains\Personal\Services\CargaPlantillaRh;
 use App\Domains\Personal\Services\LibroExcelRh;
+use App\Models\User;
 use App\Services\SubidaPorPartes;
 use DomainException;
 use Illuminate\Contracts\View\View;
@@ -27,15 +29,20 @@ use Illuminate\Validation\ValidationException;
  *   POST /asistencia/importar/rh/personal/{lote}/descartar    .rh.personal.descartar
  *   POST /asistencia/importar/rh/asistencias                  .rh.asistencias.subir    revisa la hoja Capturas: cuántas son nuevas
  *   GET  /asistencia/importar/rh/asistencias/{subida}         .rh.asistencias          la revisión o el resultado
- *   POST /asistencia/importar/rh/asistencias/{subida}/aplicar .rh.asistencias.aplicar  carga SOLO las nuevas, por validar, un lote por mes
+ *   POST /asistencia/importar/rh/asistencias/{subida}/aplicar .rh.asistencias.aplicar  carga SOLO las diferencias, por validar, por partes
  *   POST /asistencia/importar/rh/asistencias/{subida}/descartar
  * Todas con «asistencia.importar» (grupo de rutas) y además: ver todas las áreas; el personal, también «personal.editar».
  * El archivo se guarda solo mientras dura la revisión (storage/app/privado, fuera de git) y se borra al aplicar o descartar.
  * PHP deja subir 2 MB: el archivo llega en pedazos (SubidaPorPartes). Un Excel chico también puede llegar entero (sin JavaScript).
- * La primera carga de las 25,000 capturas tarda minutos: esa se hizo con el comando; aquí, un Excel actualizado solo carga lo nuevo.
+ * 2026-12-22 (Ivan: que RH pueda cargar el Excel completo desde aquí): al revisar se compara con la base y se guardan solo las
+ * diferencias, en partes de CargaCapturasRh::POR_PARTE; «Cargar» las manda una por petición (JS, parte 11), con su avance. Sirve igual
+ * para la primera carga (25,000 capturas) que para un Excel actualizado, y si se corta, sigue donde iba.
  */
 class ImportacionRhController
 {
+    /** Sin JavaScript: cuánto trabaja una petición antes de enseñar el avance (nginx corta a los 60 s). */
+    private const SEGUNDOS = 25;
+
     public function __construct(private SubidaPorPartes $subidas) {}
 
     public function partes(Request $r): JsonResponse
@@ -61,7 +68,9 @@ class ImportacionRhController
         $this->holgura();
         ['id' => $id, 'ruta' => $ruta, 'nombre' => $nombre] = $this->recibido($r, 'personal');
         try {
-            $libro = $lector->leer($ruta, $nombre, ['Plantilla_total', 'Horarios', 'Periodos']);
+            // En la PRIMERA carga también la hoja Capturas: la más vieja dice desde qué año valen las adscripciones (2026-12-22);
+            // sin ella, un Excel de enero dejaría sin área las capturas del año anterior.
+            $libro = $lector->leer($ruta, $nombre, ['Plantilla_total', 'Horarios', 'Periodos', ...(CargaPlantillaRh::esPrimeraCarga() ? ['Capturas'] : [])]);
             $desde = CargaPlantillaRh::desdePorOmision($libro);
             $rev = $carga->revisar($libro, $u, $nombre, hash_file('sha256', $ruta), $desde);
         } catch (DomainException $e) {
@@ -143,22 +152,37 @@ class ImportacionRhController
 
     // ─────────────── Actualizar las asistencias (hoja Capturas) ───────────────
 
+    /** Lee la hoja una vez, la compara con la base y guarda solo las diferencias, en partes. El Excel ya no hace falta: se borra. */
     public function asistenciasSubir(Request $r, LibroExcelRh $lector, CargaCapturasRh $carga): RedirectResponse
     {
         $u = $this->soloRh($r);
         $this->holgura();
         ['id' => $id, 'ruta' => $ruta, 'nombre' => $nombre] = $this->recibido($r, 'asistencias');
+        if (! Empleado::exists()) {
+            $this->subidas->borrar($u, $id);
+
+            return redirect()->route('asistencia.importar')->withErrors(['asistencias' => 'Todavía no hay personas en el sistema: primero sube el Excel en «actualizar el personal» y aplícalo; después, las asistencias.']);
+        }
         try {
-            $libro = $lector->leer($ruta, $nombre, ['Capturas']);
-            $hash = hash_file('sha256', $ruta);
-            $resumen = $carga->cargar($libro['hojas']['Capturas'], $u, $nombre, $hash, soloRevisar: true);
+            $capturas = $lector->leer($ruta, $nombre, ['Capturas'])['hojas']['Capturas'];
+            $fechas = $this->rango($capturas);
+            $resumen = $carga->preparar($capturas);
         } catch (DomainException $e) {
             $this->subidas->borrar($u, $id);
 
             return redirect()->route('asistencia.importar')->withErrors(['asistencias' => $e->getMessage()]);
         }
-        $this->subidas->guardarDatos($u, $id, 'revision', ['nombre' => $nombre, 'hash' => $hash, 'resumen' => $resumen,
-            'fechas' => $this->rango($libro['hojas']['Capturas'])]);
+        unset($capturas);
+        $n = 0;
+        foreach ($resumen['grupos'] as $llave => $g) {
+            foreach (array_chunk($g['filas'], CargaCapturasRh::POR_PARTE) as $filas) {
+                $this->subidas->guardarParte($u, $id, ++$n, ['fuente' => $g['fuente'], 'mes' => $g['mes'], 'filas' => $filas]);
+            }
+            $resumen['grupos'][$llave]['filas'] = count($g['filas']);
+        }
+        $resumen['grupos'] = array_values($resumen['grupos']);
+        $this->subidas->guardarDatos($u, $id, 'revision', ['nombre' => $nombre, 'resumen' => $resumen, 'fechas' => $fechas, 'partes' => $n]);
+        $this->subidas->borrarArchivo($u, $id);
 
         return redirect()->route('asistencia.importar.rh.asistencias', $id);
     }
@@ -171,41 +195,120 @@ class ImportacionRhController
             return redirect()->route('asistencia.importar')->with('aviso', 'Esa revisión ya no está (se borra al día siguiente): sube el archivo otra vez.');
         }
         $resultado = $this->subidas->datos($u, $subida, 'resultado');
-        $nuevas = array_sum(array_column($revision['resumen']['lotes'], 'filas'));
+        $suma = fn (string $campo) => array_sum(array_column($revision['resumen']['grupos'], $campo));
 
         return view('asistencia.importar-rh-asistencias', [
             'subida' => $subida,
             'revision' => $revision,
             'resultado' => $resultado,
-            'nuevas' => $nuevas,
-            'puedeAplicar' => ! $resultado && $nuevas > 0 && $this->subidas->archivo($u, $subida) !== null,
+            'progreso' => $resultado ? null : $this->subidas->datos($u, $subida, 'progreso'),
+            'nuevas' => $suma('nuevas'),
+            'cambian' => $suma('cambian'),
+            'choques' => $suma('choques'),
+            'porCargar' => $suma('filas'),
+            'puedeAplicar' => ! $resultado && $this->subidas->partes($u, $subida) !== [],
             'urlAsistencia' => $this->urlAsistencia($revision['fechas'][1] ?? null),
         ]);
     }
 
-    public function asistenciasAplicar(Request $r, string $subida, LibroExcelRh $lector, CargaCapturasRh $carga): RedirectResponse
+    /**
+     * Carga lo que falta. Con JavaScript (parte 11, Accept: application/json) una parte por petición, para que ninguna tarde y se vea el
+     * avance; sin JavaScript, las que quepan en SEGUNDOS y la página ofrece seguir. Si se corta, se repite sin duplicar nada.
+     * Respuesta JSON: {ok, listo, hechas, partes, capturas, total, mes, url} · 409 {ocupado:true}: la petición anterior sigue trabajando.
+     */
+    public function asistenciasAplicar(Request $r, string $subida, CargaCapturasRh $carga): RedirectResponse|JsonResponse
     {
         $u = $this->soloRh($r);
         $this->holgura();
-        $archivo = $this->subidas->archivo($u, $subida);
-        $revision = $this->subidas->datos($u, $subida, 'revision');
-        if (! $archivo || ! $revision || $this->subidas->datos($u, $subida, 'resultado')) {
-            return redirect()->route('asistencia.importar')->with('aviso', 'Ese archivo ya se cargó o ya no está: súbelo otra vez si hace falta.');
-        }
-        try {
-            $libro = $lector->leer($archivo['ruta'], $archivo['nombre'], ['Capturas']);
-            $resultado = $carga->cargar($libro['hojas']['Capturas'], $u, $archivo['nombre'], $revision['hash']);
-        } catch (DomainException $e) {
-            return redirect()->route('asistencia.importar.rh.asistencias', $subida)->with('aviso', 'No se cargó nada: '.$e->getMessage());
-        }
-        $this->subidas->guardarDatos($u, $subida, 'resultado', $resultado);
-        $this->subidas->borrarArchivo($u, $subida);
-        $cargadas = array_sum(array_column($resultado['lotes'], 'aplicadas'));
-        $rechazados = count(array_filter($resultado['lotes'], fn ($l) => $l['estatus'] === 'rechazado'));
+        $json = $r->expectsJson();
+        $pagina = route('asistencia.importar.rh.asistencias', $subida);
+        if (! $this->subidas->datos($u, $subida, 'revision')) {
+            $porQue = 'Ese archivo ya no está (se borra al día siguiente): súbelo otra vez; lo que ya se cargó no se repite.';
 
-        return redirect()->route('asistencia.importar.rh.asistencias', $subida)->with($rechazados ? 'aviso' : 'estado', $rechazados
-            ? "{$rechazados} mes(es) no se cargaron (abajo dice por qué); los demás sí: ".number_format($cargadas).' captura(s).'
-            : 'Listo: '.number_format($cargadas).' captura(s) nuevas, «por validar».');
+            return $json ? response()->json(['ok' => false, 'error' => $porQue], 404) : redirect()->route('asistencia.importar')->with('aviso', $porQue);
+        }
+        $hasta = microtime(true) + self::SEGUNDOS;
+        try {
+            $e = $this->subidas->conCandado($u, $subida, function () use ($u, $subida, $carga, $json, $hasta) {
+                do {
+                    $e = $this->cargarSiguiente($u, $subida, $carga);
+                } while (! $json && ! $e['listo'] && microtime(true) < $hasta);
+
+                return $e;
+            });
+        } catch (DomainException $ex) {
+            $porQue = 'La carga se detuvo: '.$ex->getMessage();
+
+            return $json ? response()->json(['ok' => false, 'error' => $porQue], 422) : redirect($pagina)->with('aviso', $porQue);
+        }
+        if ($e === null) {
+            return $json ? response()->json(['ok' => false, 'ocupado' => true], 409)
+                : redirect($pagina)->with('aviso', 'Esta carga ya está corriendo (en otra pestaña, o la petición anterior no ha terminado). Espera un momento y recarga la página.');
+        }
+        if ($e['listo']) {
+            $res = $this->subidas->datos($u, $subida, 'resultado');
+            $cargadas = array_sum(array_column($res['lotes'], 'aplicadas'));
+            $conErrores = array_filter($res['lotes'], fn ($l) => $l['errores']);
+            $r->session()->flash($conErrores || $res['faltaron'] ? 'aviso' : 'estado', match (true) {
+                $res['faltaron'] > 0 => 'Se cargaron '.number_format($cargadas).' capturas, pero parte del archivo ya se había borrado (pasó más de un día): súbelo otra vez y entra solo lo que falta.',
+                $conErrores !== [] => number_format($cargadas).' captura(s) cargadas; algunas no entraron (abajo dice cuáles y por qué). Al corregirlas, sube el archivo otra vez: solo entran esas.',
+                default => 'Listo: '.number_format($cargadas).' captura(s) cargadas, «por validar».',
+            });
+        } elseif (! $json) {
+            $r->session()->flash('aviso', 'Van '.number_format($e['capturas']).' de '.number_format($e['total']).' capturas. Presiona «Seguir cargando» para continuar.');
+        }
+
+        return $json ? response()->json(['ok' => true, 'url' => $pagina] + $e) : redirect($pagina);
+    }
+
+    /**
+     * La siguiente parte (o cerrar la carga si ya no hay). Lo hecho se anota ANTES de borrar la parte; si se corta entre cargar y anotar,
+     * CargaCapturasRh::cargarParte reconoce el lote ya aplicado.
+     *
+     * @return array{listo:bool, hechas:int, partes:int, capturas:int, total:int, mes:?string}
+     */
+    private function cargarSiguiente(User $u, string $subida, CargaCapturasRh $carga): array
+    {
+        $revision = $this->subidas->datos($u, $subida, 'revision');
+        $total = array_sum(array_column($revision['resumen']['grupos'], 'filas'));
+        $p = $this->subidas->datos($u, $subida, 'progreso') ?? ['ultima' => 0, 'hechas' => 0, 'capturas' => 0, 'mes' => null, 'lotes' => []];
+        $pendientes = $this->subidas->partes($u, $subida);
+        while ($pendientes && $pendientes[0] <= $p['ultima']) {
+            $this->subidas->borrarParte($u, $subida, array_shift($pendientes));   // ya estaba anotada
+        }
+        if ($pendientes && ! $this->subidas->datos($u, $subida, 'resultado')) {
+            $n = array_shift($pendientes);
+            $parte = $this->subidas->leerParte($u, $subida, $n);
+            $l = $carga->cargarParte($parte['filas'], $parte['fuente'], $parte['mes'], $u, $revision['nombre'], $subida, $n, $revision['partes']);
+            $p = ['ultima' => $n, 'hechas' => $p['hechas'] + 1, 'capturas' => $p['capturas'] + count($parte['filas']), 'mes' => $parte['mes'],
+                'lotes' => self::sumarLote($p['lotes'], $parte['fuente'], $parte['mes'], $l)];
+            $this->subidas->guardarDatos($u, $subida, 'progreso', $p);
+            $this->subidas->borrarParte($u, $subida, $n);
+        }
+        if (! $pendientes && ! $this->subidas->datos($u, $subida, 'resultado')) {
+            $this->subidas->guardarDatos($u, $subida, 'resultado', ['lotes' => array_values($p['lotes']), 'faltaron' => max(0, $revision['partes'] - $p['hechas'])]);
+        }
+
+        return ['listo' => ! $pendientes, 'hechas' => $p['hechas'], 'partes' => $revision['partes'], 'capturas' => $p['capturas'], 'total' => $total, 'mes' => $p['mes']];
+    }
+
+    /** Varias partes del mismo mes y fuente se enseñan en un solo renglón. */
+    private static function sumarLote(array $lotes, string $fuente, string $mes, array $l): array
+    {
+        $llave = "{$mes}|{$fuente}";
+        $x = $lotes[$llave] ?? ['mes' => $mes, 'fuente' => $fuente, 'lotes' => 0, 'rechazados' => [], 'aplicadas' => 0, 'duplicadas' => 0, 'conflictos' => 0, 'filas' => 0, 'errores' => []];
+        foreach (['aplicadas', 'duplicadas', 'conflictos', 'filas'] as $campo) {
+            $x[$campo] += $l[$campo];
+        }
+        $x['lotes'] += $l['id'] ? 1 : 0;
+        if ($l['estatus'] !== 'aplicado' && $l['id']) {
+            $x['rechazados'][] = $l['id'];
+        }
+        $x['errores'] = array_slice([...$x['errores'], ...$l['errores']], 0, 40);
+
+        $lotes[$llave] = $x;
+
+        return $lotes;
     }
 
     public function asistenciasDescartar(Request $r, string $subida): RedirectResponse
@@ -217,7 +320,7 @@ class ImportacionRhController
 
     // ─────────────── ayudas ───────────────
 
-    private function soloRh(Request $r, bool $personal = false): \App\Models\User
+    private function soloRh(Request $r, bool $personal = false): User
     {
         $u = $r->user();
         abort_unless($u->tienePermiso('asistencia.todas_las_areas') && (! $personal || $u->tienePermiso('personal.editar')), 403);

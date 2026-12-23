@@ -110,6 +110,7 @@ Route::middleware('auth')->group(function () {
             Route::post('/', 'store')->name('store');
             Route::get('/{usuario}/editar', 'edit')->whereNumber('usuario')->name('edit');
             Route::put('/{usuario}', 'update')->whereNumber('usuario')->name('update');
+            Route::put('/{usuario}/area', 'area')->whereNumber('usuario')->name('area');   // 2026-12-22: cambiar un área mal registrada
             Route::put('/{usuario}/contrasena', 'contrasena')->whereNumber('usuario')->name('contrasena');
             Route::post('/{usuario}/temporal', 'temporal')->whereNumber('usuario')->name('temporal');   // 2026-12-18, A7b
         });

@@ -72,6 +72,20 @@ class ImportacionAsistenciaWebTest extends TestCase
         $this->assertSame(1, LoteAsistencia::count());
     }
 
+    public function test_un_archivo_mas_pesado_de_lo_que_deja_php_regresa_a_la_pagina_y_explica(): void
+    {
+        $rh = $this->usuarioCon(self::RH);
+        $jefe = $this->usuarioCon(self::JEFE);
+        $grande = ['CONTENT_LENGTH' => (string) (500 * 1024 * 1024)];   // más que post_max_size: no llega al controlador
+
+        $this->actingAs($rh)->call('POST', '/asistencia/importar', [], [], [], $grande)->assertRedirect(route('asistencia.importar', ['muy_grande' => 1]));
+        $this->actingAs($rh)->get('/asistencia/importar?muy_grande=1')->assertOk()->assertSee('El archivo pesa demasiado')
+            ->assertSee('Si es el Excel completo de RH');
+        $this->actingAs($jefe)->get('/asistencia/importar?muy_grande=1')->assertOk()->assertSee('El archivo pesa demasiado')
+            ->assertDontSee('Excel completo de RH');
+        $this->actingAs($rh)->call('POST', '/asistencia/importar', [], [], [], $grande + ['HTTP_ACCEPT' => 'application/json'])->assertStatus(413);
+    }
+
     public function test_si_falta_una_columna_obligatoria_dice_cual_y_no_guarda_nada(): void
     {
         $this->muestra();

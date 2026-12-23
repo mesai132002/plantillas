@@ -7,6 +7,7 @@
     No escribir aquí el nombre interno del proyecto, ni en clases, ids o nombres de archivo que salen en el HTML.
 
     Secciones:  @section('titulo')  título de la pestaña y de la miga · @section('contenido')  la página
+                @section('clase')  clase del <body> (2026-12-22): «ui-fija» = la página mide lo que la pantalla y solo se desplaza su lista
     Partes:     menú lateral (#ui-menu) · velo del teléfono (#ui-velo) · barra superior · contenido · pie · aviso flotante (#ui-aviso)
 --}}
 @php
@@ -35,7 +36,7 @@
     <link rel="stylesheet" href="{{ asset('css/tablero-ui.css') }}?v={{ @filemtime(public_path('css/tablero-ui.css')) }}">
     @stack('estilos')
 </head>
-<body>
+<body class="@yield('clase')">
 <a class="ui-saltar" href="#ui-contenido">Saltar al contenido</a>
 <div class="ui-app">
 

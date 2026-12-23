@@ -244,6 +244,9 @@ class CargarExcelRh extends Command
         if ($c['ya_cargadas']) {
             $this->line('  Ya cargadas antes (no se vuelven a cargar): '.number_format($c['ya_cargadas']));
         }
+        if ($c['corregidas_aqui']) {
+            $this->line('  Corregidas en el sistema después de cargarse (se respetan): '.number_format($c['corregidas_aqui']));
+        }
         if ($c['apartadas']) {
             $this->warn('Apartadas (no se cargaron; siguen en el Excel): '.collect($c['apartadas'])->map(fn ($n, $porQue) => "{$porQue}: {$n}")->implode(' · '));
             foreach ($c['ejemplos'] as $e) {

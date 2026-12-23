@@ -7,6 +7,9 @@
       - Contraseña nueva para OTRA cuenta (solo al editar): formulario aparte, borra sus tokens de la API.
       - 2026-12-18 (A7b): «Matrícula» (para entrar con ella; el correo ya no es obligatorio si hay matrícula) y «Generar contraseña
         temporal» (se enseña una vez, se cambia al primer ingreso; Web\CuentasController@temporal).
+      - 2026-12-22: «Área a cargo» (solo al editar): cambia el área mal registrada por la correcta en un paso (PUT cuentas.area →
+        CuentasController@area; $atiende, $areasAgrupadas). La lista completa de abajo sigue para quien atiende varias: las que ya
+        atiende van primero y el buscador la filtra (data-filtra, public/js/tablero-ui.js, parte 12).
     Candados (no desactivarse, no quitarse superadmin, siempre una superadmin activa): App\Domains\Seguridad\Services\Cuentas.
 --}}
 @extends('layouts.app')
@@ -35,6 +38,34 @@
         </div>
         <x-ui.boton tipo="borde" :href="route('cuentas.index')">← Cuentas</x-ui.boton>
     </div>
+
+    @if(! $nueva && $areasAgrupadas && ! $cuenta->tienePermiso('asistencia.todas_las_areas') && ($atiende->isNotEmpty() || $cuenta->tienePermiso('asistencia.ver')))
+        <x-ui.panel titulo="Área a cargo" class="ui-panel-bajo"
+            pista="¿Se registró en el área equivocada? Cámbiala aquí: vale desde su siguiente página. Lo que ya capturó se queda como está.">
+            @if($atiende->isEmpty())
+                <p class="ui-area-actual">Todavía no atiende ningún área.</p>
+            @else
+                <ul class="ui-area-actual">
+                    @foreach($atiende as $d)
+                        <li><b>{{ $d->nombre }}</b> <small>{{ $d->direccion?->nombre }} · {{ $d->pivot->puede_capturar ? 'puede capturar' : 'solo consulta' }}</small></li>
+                    @endforeach
+                </ul>
+            @endif
+            <form method="post" action="{{ route('cuentas.area', $cuenta) }}" class="ui-form ui-form-linea"
+                data-confirmar="¿{{ $atiende->isEmpty() ? 'Asignar esa área a' : 'Cambiar el área de' }} {{ $cuenta->nombre }}?">
+                @csrf
+                @method('put')
+                @if($atiende->count() > 1)
+                    <x-ui.seleccion etiqueta="Área equivocada" nombre="area_de" :opciones="$atiende->pluck('nombre', 'id')" required />
+                @elseif($atiende->count() === 1)
+                    <input type="hidden" name="area_de" value="{{ $atiende->first()->id }}">
+                @endif
+                <x-ui.seleccion :etiqueta="$atiende->isEmpty() ? 'Área' : 'Área correcta'" nombre="area_a" :opciones="$areasAgrupadas" vacio="Elige el área" required />
+                <button type="submit" class="ui-btn ui-btn-vino">{{ $atiende->isEmpty() ? 'Asignar área' : 'Cambiar área' }}</button>
+            </form>
+            @if($atiende->count() < 2) @error('area_de')<p class="ui-campo-error">{{ $message }}</p>@enderror @endif
+        </x-ui.panel>
+    @endif
 
     <form method="post" action="{{ $nueva ? route('cuentas.store') : route('cuentas.update', $cuenta) }}" class="ui-form">
         @csrf
@@ -75,8 +106,12 @@
             @if($departamentos->isEmpty())
                 <p class="ui-pista">Todavía no hay áreas registradas.</p>
             @else
+                <div class="ui-campo ui-buscador">
+                    <label for="buscar-area">Buscar un área o dirección</label>
+                    <input id="buscar-area" type="search" autocomplete="off" data-filtra="#lista-areas" placeholder="Escribe parte del nombre">
+                </div>
                 <div class="ui-tabla-caja ui-caja-alta">
-                    <table class="ui-tabla">
+                    <table class="ui-tabla" id="lista-areas">
                         <thead><tr><th scope="col">Atiende</th><th scope="col">Puede capturar</th><th scope="col">Área</th><th scope="col">Dirección</th></tr></thead>
                         <tbody>
                             @foreach($departamentos as $d)

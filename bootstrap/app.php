@@ -15,5 +15,10 @@ return Application::configure(basePath: dirname(__DIR__))
         // 2026-12-18 (A7b, D15): con contraseña temporal solo se puede ir a «Mi cuenta» a cambiarla.
         $middleware->web(append: [\App\Http\Middleware\DebeCambiarContrasena::class]);
     })
-    ->withExceptions(function (Exceptions $exceptions): void {})
+    ->withExceptions(function (Exceptions $exceptions): void {
+        // 2026-12-22: un archivo más pesado que post_max_size no llega al controlador (ni hay sesión todavía): se regresa a la página de
+        // importar, que explica qué hacer (?muy_grande=1). La API y lo demás siguen con su 413.
+        $exceptions->render(fn (\Illuminate\Http\Exceptions\PostTooLargeException $e, \Illuminate\Http\Request $r) => $r->is('asistencia/importar', 'asistencia/importar/*') && ! $r->expectsJson()
+            ? redirect()->to(route('asistencia.importar', ['muy_grande' => 1])) : null);
+    })
     ->create();

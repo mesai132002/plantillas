@@ -22,6 +22,7 @@ use Illuminate\Validation\Rules\Password;
  *   PUT  /administracion/cuentas/{usuario}          guardar cambios                      cuentas.update
  *   PUT  /administracion/cuentas/{usuario}/contrasena   contraseña nueva para esa cuenta  cuentas.contrasena
  *   POST /administracion/cuentas/{usuario}/temporal     contraseña temporal (se ve una vez)  cuentas.temporal   (2026-12-18, A7b)
+ *   PUT  /administracion/cuentas/{usuario}/area         cambiar un área por otra      cuentas.area   (2026-12-22: si se registró mal)
  * 2026-12-18 (A7b): una cuenta puede tener matrícula (entra con ella) y entonces el correo es opcional.
  *
  * Las reglas (candados del superadmin, tokens, bitácora) están en App\Domains\Seguridad\Services\Cuentas.
@@ -66,7 +67,21 @@ class CuentasController
             'cuenta' => $usuario,
             'rolesCuenta' => $usuario->roles()->pluck('roles.id')->all(),
             'areasCuenta' => $areas,
+            'atiende' => $usuario->departamentos()->with('direccion:id,nombre')->orderBy('nombre')->get(),
         ]);
+    }
+
+    /** «Área a cargo»: cambia el área mal registrada por la correcta (area_de vacía = asignarle una). */
+    public function area(Request $request, User $usuario, Cuentas $cuentas): RedirectResponse
+    {
+        $d = $request->validate([
+            'area_de' => 'nullable|integer',
+            'area_a' => ['required', 'integer', Rule::exists('departamentos', 'id')->where('nivel', Departamento::AREA)->where('activo', true)],
+        ], ['area_a.required' => 'Elige el área correcta.', 'area_a.exists' => 'Esa área no existe o ya no está activa.']);
+        $cuentas->cambiarArea($usuario, isset($d['area_de']) ? (int) $d['area_de'] : null, (int) $d['area_a']);
+
+        return redirect()->route('cuentas.edit', $usuario)
+            ->with('estado', $usuario->nombre.' ahora atiende '.Departamento::whereKey($d['area_a'])->value('nombre').'.');
     }
 
     public function update(Request $request, User $usuario, Cuentas $cuentas): RedirectResponse
@@ -133,11 +148,16 @@ class CuentasController
     /** Roles y áreas para el formulario: las áreas activas y, aunque ya no estén activas, las que la cuenta ya tiene. */
     private function opciones(array $yaAsignadas = []): array
     {
+        $departamentos = Departamento::areas()->with('direccion:id,nombre')
+            ->where(fn ($q) => $q->where('activo', true)->orWhereIn('id', $yaAsignadas))
+            ->orderBy('nombre')->get(['id', 'direccion_id', 'clave', 'nombre', 'activo']);
+
         return [
             'roles' => Rol::orderBy('nombre')->get(['id', 'clave', 'nombre', 'descripcion']),
-            'departamentos' => Departamento::areas()->with('direccion:id,nombre')
-                ->where(fn ($q) => $q->where('activo', true)->orWhereIn('id', $yaAsignadas))
-                ->orderBy('nombre')->get(['id', 'direccion_id', 'clave', 'nombre']),
+            // Primero las que ya atiende: con ~80 áreas, si no, hay que buscarlas en la lista.
+            'departamentos' => $departamentos->sortByDesc(fn ($d) => in_array($d->id, $yaAsignadas, true))->values(),
+            'areasAgrupadas' => $departamentos->where('activo', true)->reject(fn ($d) => in_array($d->id, $yaAsignadas, true))
+                ->groupBy(fn ($d) => $d->direccion?->nombre ?? 'Sin dirección')->sortKeys()->map(fn ($g) => $g->pluck('nombre', 'id')->all())->all(),
         ];
     }
 }

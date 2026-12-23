@@ -32,7 +32,8 @@ class LibroExcelRh
             'SALIDA', 'DESCANSO', 'HORARIO_DE', 'ASISTENCIA_APLICADA', 'CASO_ESPECIAL', 'OBSERVACIONES_ADMIN'],
         'Horarios' => ['TIPO', 'CLAVE', 'AREA', 'ENTRADA', 'SALIDA', 'DESCANSO'],
         'Periodos' => ['MATRICULA', 'AREA', 'TIPO', 'DESDE', 'HASTA', 'FOLIO'],
-        'Capturas' => ['FECHA', 'MATRICULA', 'AREA', 'CODIGO', 'CLAVE', 'HORA_LLEGADA', 'OBSERVACIONES', 'CAPTURADO_POR', 'AREA_CAPTURA', 'GUARDADO'],
+        'Capturas' => ['FECHA', 'MATRICULA', 'AREA', 'CODIGO', 'CLAVE', 'HORA_LLEGADA', 'OBSERVACIONES', 'CAPTURADO_POR', 'AREA_CAPTURA', 'GUARDADO',
+            'HORA_SALIDA'],   // la última: solo la trae nuestra plantilla (2026-12-22)
     ];
 
     /** Sin estas columnas, la hoja no sirve. */

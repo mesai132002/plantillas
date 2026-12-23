@@ -10,10 +10,12 @@ use App\Domains\Asistencia\Services\PlantillaAsistencia;
 use App\Domains\Nomina\Models\PeriodoNomina;
 use App\Domains\Personal\Models\LotePlantilla;
 use App\Models\User;
+use App\Services\SubidaPorPartes;
 use DomainException;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -53,19 +55,36 @@ class ImportacionAsistenciaController
             'columnas' => $this->columnas(),
             'codigos' => CodigoAsistencia::where('activo', true)->orderBy('numero')->get(),
             'maxFilas' => LectorArchivoAsistencia::MAX_FILAS,
+            // 2026-12-22: cargas del Excel de RH que se cortaron: [id de la subida => archivo], para seguirlas.
+            'aMedias' => $u->tienePermiso('asistencia.todas_las_areas') ? app(SubidaPorPartes::class)->aMedias($u) : [],
             // 2026-12-21 (A8b): el Excel de RH desde esta página (Web\ImportacionRhController), solo RH.
             'excelRh' => $u->tienePermiso('asistencia.todas_las_areas'),
+            'muyGrande' => $r->boolean('muy_grande'),
+            'maxBytes' => self::maxBytes(),
+            'maxTexto' => self::enMb(self::maxBytes()),
             'excelRhPersonal' => $u->tienePermiso('asistencia.todas_las_areas') && $u->tienePermiso('personal.editar'),
             'lotesPlantilla' => $u->tienePermiso('personal.editar')
                 ? LotePlantilla::orderByDesc('id')->limit(5)->get(['id', 'nombre_archivo', 'fecha_corte', 'estatus', 'conteos', 'created_at']) : collect(),
         ]);
     }
 
+    /** Lo que se puede subir de una sola vez: 5 MB, o menos si PHP no deja (de fábrica, 2 MB). El Excel de RH va en pedazos. */
+    public static function maxBytes(): int
+    {
+        return (int) min(5 * 1024 * 1024, UploadedFile::getMaxFilesize());
+    }
+
+    private static function enMb(int $bytes): string
+    {
+        return rtrim(rtrim(number_format($bytes / 1048576, 1), '0'), '.').' MB';
+    }
+
     public function subir(Request $r): RedirectResponse
     {
         $r->validate(['archivo' => 'required|file|max:5120|extensions:csv,txt,xlsx'], [
             'archivo.required' => 'Elige el archivo que vas a importar.',
-            'archivo.max' => 'El archivo pesa más de 5 MB: divídelo en partes.',
+            'archivo.max' => $pesado = 'El archivo pesa más de '.self::enMb(self::maxBytes()).': deja solo los días que vas a registrar, o divídelo en dos.',
+            'archivo.uploaded' => $pesado,   // lo rechazó PHP (upload_max_filesize)
             'archivo.extensions' => 'El archivo debe ser CSV o XLSX.',
         ]);
         $archivo = $r->file('archivo');
@@ -231,7 +250,7 @@ class ImportacionAsistenciaController
             ['MATRICULA', true, 'Matrícula, tal como está en el sistema', 'SYN-0001'],
             ['CLAVE o CODIGO', true, 'La letra (CLAVE) o el número (CODIGO) del código; si vienen los dos, deben coincidir', 'R · 10'],
             ['HORA_LLEGADA', false, 'Hora de llegada, HH:MM (24 horas); para «R»', '09:20'],
-            ['HORA_SALIDA', false, 'Hora de salida (opcional, no viene en el Excel de RH): con la de llegada se revisa la jornada', '16:00'],
+            ['HORA_SALIDA', false, 'Hora de salida, HH:MM (la última columna de la plantilla; el Excel de RH no la trae): con la de llegada se revisa la jornada', '16:00'],
             ['OBSERVACIONES', false, 'Notas, p. ej. el folio de una incapacidad', 'Folio 123'],
             ['AREA_CAPTURA', false, 'Vacía si captura RH; si captura un área, su nombre', ''],
             ['NOMBRE, AREA, ESTATUS, CAPTURADO_POR, GUARDADO', false, 'Solo informan (en la plantilla se llenan solas o las pone el sistema): no se guardan', ''],

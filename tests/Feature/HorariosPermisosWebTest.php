@@ -196,9 +196,9 @@ class HorariosPermisosWebTest extends TestCase
         }
         $lector->close();
         $this->assertSame(['Capturas', 'Instrucciones', 'Códigos', 'Listas'], array_keys($hojas));
-        // 2026-12-21 (A8b): las 12 columnas de la hoja Capturas del Excel de RH; NOMBRE, AREA, CODIGO y ESTATUS con fórmulas.
+        // Las 12 columnas de la hoja Capturas del Excel de RH (A8b) y HORA_SALIDA al final (2026-12-22); NOMBRE, AREA, CODIGO y ESTATUS con fórmulas.
         $this->assertSame(['FECHA', 'MATRICULA', 'NOMBRE', 'AREA', 'CODIGO', 'CLAVE', 'ESTATUS', 'HORA_LLEGADA', 'OBSERVACIONES',
-            'CAPTURADO_POR', 'AREA_CAPTURA', 'GUARDADO'], PlantillaAsistencia::ENCABEZADOS);
+            'CAPTURADO_POR', 'AREA_CAPTURA', 'GUARDADO', 'HORA_SALIDA'], PlantillaAsistencia::ENCABEZADOS);
         $this->assertSame(PlantillaAsistencia::ENCABEZADOS, $hojas['Capturas'][0]);
         $this->assertCount(PlantillaAsistencia::FILAS + 1, $hojas['Capturas']);
         $this->assertStringStartsWith('=IF($B2=""', $hojas['Capturas'][1][2], 'NOMBRE sale de la matrícula.');
@@ -211,8 +211,8 @@ class HorariosPermisosWebTest extends TestCase
         $csv = $this->actingAs($rh)->get('/asistencia/importar/plantilla?formato=csv')->assertOk()->assertDownload('plantilla-asistencia.csv');
         $this->assertStringContainsString('hora_salida', $csv->streamedContent());
 
-        // Llenada como la deja Excel: CODIGO/NOMBRE/AREA/ESTATUS con su resultado, y una columna HORA_SALIDA agregada al final.
-        $archivo = $this->xlsx([[...PlantillaAsistencia::ENCABEZADOS, 'HORA_SALIDA'],
+        // Llenada como la deja Excel: CODIGO/NOMBRE/AREA/ESTATUS con su resultado.
+        $archivo = $this->xlsx([PlantillaAsistencia::ENCABEZADOS,
             ['17/12/2026', 'SYN-900', 'PERSONA SINTETICA', 'AREA SINTETICA A', '10', 'R', 'Retardo', '09:20', 'Prueba', '', '', '', '15:30']]);
         $this->actingAs($rh)->post('/asistencia/importar', ['archivo' => $archivo])->assertSessionHas('estado');
         $this->assertStringNotContainsString('no se usan', (string) session('estado'), 'NOMBRE, AREA, ESTATUS… no se reportan como columnas ignoradas.');

@@ -4,11 +4,12 @@
       paso   1, 2 o 3: el paso actual (los anteriores salen hechos)
       error  true si el paso actual se detuvo por errores (se pinta en vino claro con «!»)
       hecho  true cuando ya se aplicó (los tres hechos)
+      aplicar  lo que dice debajo de «Aplicar» (2026-12-22: el Excel de RH de asistencias va «Por partes»)
     Ejemplo: <x-ui.pasos-importar :paso="2" :error="true" />
     Estilos: .ui-pasos
 --}}
-@props(['paso' => 1, 'error' => false, 'hecho' => false])
-@php $pasos = [1 => ['Subir', 'CSV o XLSX'], 2 => ['Revisar', 'Qué hará cada fila'], 3 => ['Aplicar', 'Todo o nada']]; @endphp
+@props(['paso' => 1, 'error' => false, 'hecho' => false, 'aplicar' => 'Todo o nada'])
+@php $pasos = [1 => ['Subir', 'CSV o XLSX'], 2 => ['Revisar', 'Qué hará cada fila'], 3 => ['Aplicar', $aplicar]]; @endphp
 <ol class="ui-pasos" aria-label="Pasos de la importación">
     @foreach($pasos as $n => [$titulo, $detalle])
         @php

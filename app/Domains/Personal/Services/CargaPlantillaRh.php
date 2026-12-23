@@ -161,12 +161,18 @@ class CargaPlantillaRh
      */
     public static function desdePorOmision(array $libro): string
     {
-        if (LotePlantilla::where('estatus', 'aplicado')->exists()) {
+        if (! self::esPrimeraCarga()) {
             return $libro['corte'];
         }
         $fechas = array_filter(array_map(fn ($r) => self::fecha((string) ($r['FECHA'] ?? '')), $libro['hojas']['Capturas'] ?? []));
 
         return substr($fechas ? min($fechas) : $libro['corte'], 0, 4).'-01-01';
+    }
+
+    /** Todavía no se aplica ninguna plantilla de RH en esta base. */
+    public static function esPrimeraCarga(): bool
+    {
+        return ! LotePlantilla::where('estatus', 'aplicado')->exists();
     }
 
     // ───────────────────────────── revisar ─────────────────────────────

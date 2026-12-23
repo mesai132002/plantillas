@@ -13,6 +13,8 @@ use DomainException;
  * Dónde: storage/app/privado/subidas/{usuario}-{id}.parte mientras llega; al llegar la última, {usuario}-{id}.xlsx (+ .json con el
  * nombre original). Cada subida es de quien la hizo (el id lleva el número de la cuenta). Lo que tenga más de un día se borra solo.
  * El archivo es temporal: la pantalla lo borra al aplicar o descartar. storage/ no va a git.
+ * 2026-12-22: lo que se va a cargar se guarda en partes chicas ({usuario}-{id}.p0001.json…) y la pantalla las carga una por petición
+ * (Web\ImportacionRhController@asistenciasAplicar); cada una se borra al cargarse. conCandado() evita dos cargas a la vez de lo mismo.
  */
 class SubidaPorPartes
 {
@@ -132,8 +134,85 @@ class SubidaPorPartes
     {
         $this->borrarArchivo($u, $id);
         if (preg_match('/^[a-f0-9]{32}$/', $id)) {
+            foreach ($this->partes($u, $id) as $n) {
+                $this->borrarParte($u, $id, $n);
+            }
             @unlink(self::carpeta()."/{$u->id}-{$id}.json");
         }
+    }
+
+    // ─────────────── lo que falta por cargar, en partes (2026-12-22) ───────────────
+
+    public function guardarParte(User $u, string $id, int $n, array $datos): void
+    {
+        file_put_contents($this->rutaParte($u, $id, $n), json_encode($datos, JSON_UNESCAPED_UNICODE));
+    }
+
+    /** @return list<int> los números de las partes que faltan por cargar, en orden */
+    public function partes(User $u, string $id): array
+    {
+        if (! preg_match('/^[a-f0-9]{32}$/', $id)) {
+            return [];
+        }
+        $n = array_map(fn ($f) => (int) substr(basename($f, '.json'), -4), glob(self::carpeta()."/{$u->id}-{$id}.p*.json") ?: []);
+        sort($n);
+
+        return $n;
+    }
+
+    public function leerParte(User $u, string $id, int $n): ?array
+    {
+        $ruta = $this->rutaParte($u, $id, $n);
+
+        return is_file($ruta) ? json_decode((string) file_get_contents($ruta), true) : null;
+    }
+
+    public function borrarParte(User $u, string $id, int $n): void
+    {
+        @unlink($this->rutaParte($u, $id, $n));
+    }
+
+    private function rutaParte(User $u, string $id, int $n): string
+    {
+        return self::carpeta()."/{$u->id}-{$id}.p".str_pad((string) $n, 4, '0', STR_PAD_LEFT).'.json';
+    }
+
+    /**
+     * Corre $hacer solo si nadie más está con esa subida (dos pestañas, o una petición que el servidor web cortó pero sigue
+     * trabajando). Regresa lo que regrese $hacer, o null si está ocupada.
+     */
+    public function conCandado(User $u, string $id, callable $hacer): mixed
+    {
+        if (! preg_match('/^[a-f0-9]{32}$/', $id)) {
+            return null;
+        }
+        $h = fopen(self::carpeta()."/{$u->id}-{$id}.candado", 'c');
+        if (! $h || ! flock($h, LOCK_EX | LOCK_NB)) {
+            return null;
+        }
+        try {
+            return $hacer();
+        } finally {
+            flock($h, LOCK_UN);
+            fclose($h);
+        }
+    }
+
+    /** Las cargas de esa cuenta que se quedaron a medias: [id => nombre del archivo]. */
+    public function aMedias(User $u): array
+    {
+        $out = [];
+        foreach (glob(self::carpeta()."/{$u->id}-*.json") ?: [] as $f) {
+            if (! preg_match('/-([a-f0-9]{32})\.json$/', $f, $m)) {
+                continue;
+            }
+            $datos = json_decode((string) file_get_contents($f), true) ?: [];
+            if (isset($datos['progreso']) && ! isset($datos['resultado']) && $this->partes($u, $m[1])) {
+                $out[$m[1]] = (string) ($datos['nombre'] ?? 'archivo.xlsx');
+            }
+        }
+
+        return $out;
     }
 
     private function limpiarViejas(): void
