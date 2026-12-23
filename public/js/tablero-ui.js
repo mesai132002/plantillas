@@ -15,6 +15,8 @@
  * 12. input[data-filtra="#tabla"] (2026-12-22): esconde los renglones de esa tabla o lista que no tienen lo escrito (sin importar acentos ni mayúsculas).
  * 13. details[data-desplegable] (2026-12-22, x-ui.desplegable): uno abierto a la vez; Esc o tocar fuera lo cierra.
  * 14. form[data-limite="bytes"] (2026-12-22): avisa si el archivo pesa de más, antes de enviarlo; [data-pasar-a="id"] lo pasa a otro formulario.
+ * 15. button[data-submenu="id"] (2026-12-23): abre o cierra el submenú de una sección del menú lateral.
+ * 16. [data-marca-todas="#lista"] (2026-12-23): marca o quita lo que se ve de una lista de casillas (Horarios: varias áreas).
  * Sin onclick en el HTML (deja la puerta abierta a una Content-Security-Policy estricta).
  */
 (function () {
@@ -120,11 +122,12 @@
             entrada.addEventListener(ev, function () { caja.classList.remove('ui-archivo-encima'); });
         });
     });
-    // 8. Horarios (2026-12-16): «¿A quién aplica?» enseña solo los campos de esa opción (sin JavaScript se ven todos)
+    // 8. Horarios (2026-12-16): «¿A quién aplica?» enseña solo los campos de esa opción (sin JavaScript se ven todos). 2026-12-23: un
+    //    formulario puede tener varios grupos [data-elige] (permisos: qué y a quién), con valores que no se repitan entre ellos.
     function camposElegidos(form) {
-        var elegido = form.querySelector('[data-elige] input:checked');
+        var elegidos = Array.prototype.map.call(form.querySelectorAll('[data-elige] input:checked'), function (i) { return i.value; });
         form.querySelectorAll('[data-solo-si]').forEach(function (bloque) {
-            bloque.hidden = !elegido || bloque.getAttribute('data-solo-si').split(' ').indexOf(elegido.value) === -1;
+            bloque.hidden = !bloque.getAttribute('data-solo-si').split(' ').some(function (v) { return elegidos.indexOf(v) !== -1; });
         });
     }
     document.querySelectorAll('[data-elige]').forEach(function (grupo) {
@@ -195,7 +198,7 @@
         });
     });
 
-    // 11. (2026-12-22) Cargar por partes: form[data-por-pasos]. Repite el mismo POST (Accept: application/json; Web\ImportacionRhController
+    // 11. (2026-12-22) Cargar por partes: form[data-por-pasos] (data-por-pasos-que: qué se cuenta; si no, «capturas»). Repite el mismo POST (Accept: application/json; Web\ImportacionRhController
     //     @asistenciasAplicar) hasta que responde listo: true y entonces abre su «url». Cada petición carga una parte, así ninguna tarda.
     //     409 = la anterior sigue trabajando: espera. Si se corta (red, servidor), reintenta; repetir no duplica nada. Se escucha en
     //     document para que la confirmación (parte 5) vaya primero. Sin JavaScript, el formulario se envía normal.
@@ -205,6 +208,7 @@
         var estado = form.querySelector('[data-por-pasos-estado]');
         var barra = form.querySelector('progress');
         var boton = form.querySelector('button[type=submit]');
+        var que = form.getAttribute('data-por-pasos-que') || 'capturas';
         var fallas = 0;
         var numero = function (n) { return Number(n).toLocaleString('es-MX'); };
         function decir(texto) { if (estado) estado.textContent = texto; }
@@ -212,7 +216,7 @@
         function parar(texto) {
             window.removeEventListener('beforeunload', salir);
             decir(texto);
-            if (boton) { boton.disabled = false; boton.textContent = 'Seguir cargando'; }
+            if (boton) { boton.disabled = false; boton.textContent = 'Seguir'; }
             form.removeAttribute('data-confirmar');   // ya se confirmó: seguir no vuelve a preguntar
         }
         function otraVez(segundos) { setTimeout(paso, segundos * 1000); }
@@ -221,7 +225,7 @@
                 method: 'POST', credentials: 'same-origin', body: new FormData(form), headers: { 'Accept': 'application/json' }
             }).then(function (r) {
                 if (r.status === 401 || r.status === 419) { parar('Tu sesión terminó. Vuelve a entrar y abre esta página: sigue donde iba.'); return null; }
-                if (r.status === 403) { parar('Tu cuenta no puede cargar este archivo.'); return null; }
+                if (r.status === 403) { parar('Tu cuenta no puede hacer esto.'); return null; }
                 if (r.status === 409) { otraVez(3); return null; }
                 if (r.status >= 500) throw new Error('error ' + r.status);
                 return r.json();
@@ -232,23 +236,23 @@
                 if (barra) { barra.max = d.total; barra.value = d.capturas; }
                 if (d.listo) {
                     window.removeEventListener('beforeunload', salir);
-                    decir('Listo: ' + numero(d.capturas) + ' capturas.');
+                    decir('Listo: ' + numero(d.capturas) + ' ' + que + '.');
                     window.location.assign(d.url);
                     return;
                 }
-                decir('Cargando… van ' + numero(d.capturas) + ' de ' + numero(d.total) + ' capturas ('
+                decir('Van ' + numero(d.capturas) + ' de ' + numero(d.total) + ' ' + que + ' ('
                     + Math.floor(d.capturas * 100 / Math.max(1, d.total)) + ' %). Deja esta página abierta.');
                 paso();
             }).catch(function () {
                 fallas++;
-                if (fallas > REINTENTOS) { parar('La carga se detuvo: no hay conexión con el servidor. Lo que ya se cargó está guardado; presiona «Seguir cargando».'); return; }
+                if (fallas > REINTENTOS) { parar('La carga se detuvo: no hay conexión con el servidor. Lo que ya se hizo está guardado; presiona «Seguir».'); return; }
                 decir('Se perdió la conexión; reintentando (' + fallas + ' de ' + REINTENTOS + ')…');
                 otraVez(Math.min(20, 2 * fallas));
             });
         }
         if (avance) avance.hidden = false;
         if (boton) boton.disabled = true;
-        decir('Cargando… no cierres esta página.');
+        decir('Trabajando… no cierres esta página.');
         window.addEventListener('beforeunload', salir);
         paso();
     }
@@ -304,6 +308,24 @@
             });
         });
     }
+
+    // 15. (2026-12-23) Submenú de una sección del menú lateral
+    document.querySelectorAll('button[data-submenu]').forEach(function (b) {
+        b.addEventListener('click', function () {
+            var abierta = b.parentNode.classList.toggle('abierta');
+            b.setAttribute('aria-expanded', abierta ? 'true' : 'false');
+        });
+    });
+
+    // 16. (2026-12-23) Marcar o quitar todas las casillas que se ven de una lista (lo filtrado con data-filtra no se toca)
+    document.querySelectorAll('[data-marca-todas]').forEach(function (b) {
+        b.addEventListener('click', function () {
+            var casillas = Array.prototype.filter.call(document.querySelectorAll(b.getAttribute('data-marca-todas') + ' input[type=checkbox]'),
+                function (c) { return !c.closest('[hidden]'); });
+            var todas = casillas.every(function (c) { return c.checked; });
+            casillas.forEach(function (c) { c.checked = !todas; });
+        });
+    });
 
     // 14. (2026-12-22) Archivo demasiado pesado para subirse de una vez (asistencia/importar, «Subir una lista»). Se avisa al elegirlo y no se
     //     envía; un botón [data-pasar-a] pone ese mismo archivo en el campo del Excel de RH (que lo sube en pedazos, parte 10) y lo envía.

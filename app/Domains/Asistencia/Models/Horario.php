@@ -6,6 +6,7 @@ use App\Domains\Organizacion\Models\Departamento;
 use App\Domains\Organizacion\Models\Puesto;
 use App\Domains\Personal\Models\Empleado;
 use App\Domains\Personal\Models\TipoNomina;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -27,6 +28,11 @@ class Horario extends Model
         'tipo' => 'Un tipo de nómina',
         'general' => 'Todo el Ayuntamiento',
     ];
+
+    /** Las capas en SQL, en el mismo orden (para ordenar la lista). */
+    public const ORDEN_SQL = 'case when horarios.empleado_id is not null then 0 when horarios.puesto_id is not null then 1
+        when horarios.departamento_id is not null and horarios.tipo_nomina_id is not null then 2 when horarios.departamento_id is not null then 3
+        when horarios.tipo_nomina_id is not null then 4 else 5 end';
 
     public const DIAS = ['L' => 'lunes', 'M' => 'martes', 'X' => 'miércoles', 'J' => 'jueves', 'V' => 'viernes', 'S' => 'sábado', 'D' => 'domingo'];
 
@@ -53,6 +59,12 @@ class Horario extends Model
     public function empleado(): BelongsTo
     {
         return $this->belongsTo(Empleado::class);
+    }
+
+    /** Solo los de una capa (las mismas reglas que capa()). */
+    public function scopeDeCapa(Builder $q, string $capa): Builder
+    {
+        return $q->whereRaw('('.self::ORDEN_SQL.') = ?', [array_search($capa, array_keys(self::CAPAS), true)]);
     }
 
     /** persona | puesto | area_tipo | area | tipo | general */

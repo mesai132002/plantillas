@@ -5,7 +5,7 @@ namespace App\Console;
 /**
  * Candado contra borrar la base OFICIAL (2026-12-11, H13). Lo aplica AppServiceProvider al arrancar un comando de artisan.
  *
- * Si el comando va a la conexión «pgsql_oficial», o a cualquier conexión cuya base se llame «plantillas» (la del servidor),
+ * Si el comando va a la conexión «pgsql_oficial» o «pgsql_revision» (2026-12-23, la del servidor de revisión), o a cualquier conexión cuya base se llame «plantillas» (la del servidor),
  * Laravel se niega a correr db:wipe, migrate:fresh, migrate:refresh, migrate:reset y migrate:rollback
  * (DB::prohibitDestructiveCommands; responde «This command is prohibited from running in this environment.»).
  * Siguen permitidos migrate, db:seed --class=CatalogosSeeder, usuarios:crear, bitacora:verificar y bitacora:depurar (que respalda).
@@ -16,7 +16,7 @@ namespace App\Console;
  */
 class ProteccionBaseOficial
 {
-    public const CONEXION_OFICIAL = 'pgsql_oficial';
+    public const CONEXIONES = ['pgsql_oficial', 'pgsql_revision'];
     public const BASE_OFICIAL = 'plantillas';
 
     /**
@@ -28,7 +28,7 @@ class ProteccionBaseOficial
         $conexion = self::conexionPedida($argv) ?? $conexionPorOmision;
         $base = $conexiones[$conexion]['database'] ?? null;
 
-        return $conexion === self::CONEXION_OFICIAL || $base === self::BASE_OFICIAL;
+        return in_array($conexion, self::CONEXIONES, true) || $base === self::BASE_OFICIAL;
     }
 
     /** «--database=X» o «--database X»; null si el comando no la indica. */

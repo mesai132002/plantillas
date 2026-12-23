@@ -2,13 +2,18 @@
 
 namespace App\Http\Controllers\Web;
 
+use App\Domains\Asistencia\Services\CalendarioPermisos;
 use App\Domains\Asistencia\Services\CuadriculaAsistencia;
 use App\Domains\Asistencia\Services\PendientesAsistencia;
 use App\Domains\Asistencia\Services\PermisosAsistencia;
+use App\Domains\Asistencia\Services\PermisosEnGrupo;
 use App\Domains\Personal\Models\Empleado;
 use App\Domains\Personal\Models\Incidencia;
+use App\Domains\Personal\Models\TipoNomina;
+use Closure;
 use DomainException;
 use Illuminate\Contracts\View\View;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -27,6 +32,12 @@ use Illuminate\Support\Facades\DB;
  *
  * El formulario manda «tipo» (PermisosAsistencia::TIPOS), «matricula», «fecha_inicio» y «fecha_fin» (o «fecha», como el
  * de A3f), horas para el permiso por horas, folio y motivo. Sin «tipo» y con horas, es un permiso por horas (A3f).
+ * 2026-12-23 (Alejandro): «Inhábiles y permisos». Calendario del mes (CalendarioPermisos: ?mes=AAAA-MM&dia=AAAA-MM-DD&letra=V&quien=…),
+ * días inhábiles y registro EN GRUPO (PermisosEnGrupo): «quien» = persona | lista (matrículas) | filtro (área y/o tipo de nómina; RH sin
+ * elegir = todas). En grupo no se registra de golpe: se revisa y se acepta, y va por partes (JS, parte 11).
+ *   GET  …/grupo/{grupo}             .grupo             la revisión, el avance o el resultado (de quien lo hizo; se borra al otro día)
+ *   POST …/grupo/{grupo}/registrar   .grupo.registrar   las siguientes personas · …/descartar  no registrar
+ *   POST …/grupo/{grupo}/autorizar | rechazar | cancelar   a todo el grupo (también por partes)
  * Lo que no se puede (otra área, se encima, ya decidido) regresa con aviso ámbar; todo queda en la bitácora.
  */
 class PermisosController
@@ -40,11 +51,14 @@ class PermisosController
         return app(PermisosAsistencia::class);
     }
 
-    public function index(Request $r, CuadriculaAsistencia $cuadricula, PendientesAsistencia $pendientes): View
+    public function index(Request $r, CuadriculaAsistencia $cuadricula, PendientesAsistencia $pendientes, CalendarioPermisos $calendario): View
     {
         $u = $r->user();
         abort_unless($u->tienePermiso('asistencia.capturar') || $u->tienePermiso('asistencia.permisos_autorizar'), 403, 'Permiso insuficiente.');
-        $d = $r->validate(['ver' => 'nullable|in:por_autorizar,autorizados,rechazados', 'empleado' => 'nullable|integer', 'fecha' => 'nullable|date_format:Y-m-d']);
+        $d = $r->validate(['ver' => 'nullable|in:por_autorizar,autorizados,rechazados', 'empleado' => 'nullable|integer', 'fecha' => 'nullable|date_format:Y-m-d',
+            'mes' => 'nullable|date_format:Y-m', 'dia' => 'nullable|date_format:Y-m-d', 'letra' => 'nullable|in:'.implode(',', CalendarioPermisos::LETRAS),
+            'quien_dia' => 'nullable|string|max:100', 'grupo' => ['nullable', 'regex:/^[a-f0-9]{32}$/']]);
+        $dia = CalendarioPermisos::dia($d['mes'] ?? null, $d['dia'] ?? $d['fecha'] ?? null);
         $ver = $d['ver'] ?? 'por_autorizar';
 
         $base = $this->servicio()->visibles($u);
@@ -53,35 +67,55 @@ class PermisosController
             'autorizados' => (clone $base)->whereNotNull('autorizado_por')->count(),
             'rechazados' => (clone $base)->whereNotNull('rechazado_por')->count(),
         ];
-        $lista = (clone $base)->with(['empleado', 'tipo'])
-            ->when($ver === 'por_autorizar', fn ($q) => $q->whereNull('autorizado_por')->whereNull('rechazado_por')->orderBy('fecha_inicio')->orderBy('hora_inicio'))
-            ->when($ver === 'autorizados', fn ($q) => $q->whereNotNull('autorizado_por')->orderByDesc('fecha_inicio'))
-            ->when($ver === 'rechazados', fn ($q) => $q->whereNotNull('rechazado_por')->orderByDesc('fecha_inicio'))
+        $deEseEstado = fn ($q) => match ($ver) {
+            'por_autorizar' => $q->whereNull('autorizado_por')->whereNull('rechazado_por'),
+            'autorizados' => $q->whereNotNull('autorizado_por'),
+            'rechazados' => $q->whereNotNull('rechazado_por'),
+        };
+        // Los de un grupo salen juntos en un renglón ($grupos); con ?grupo= se ven sus personas, una por una.
+        $deGrupo = "incidencias.datos_origen->>'grupo'";
+        $grupos = isset($d['grupo']) ? collect() : $deEseEstado(clone $base)->whereRaw("{$deGrupo} is not null")->groupByRaw($deGrupo)
+            ->selectRaw("{$deGrupo} as grupo, min(tipo_incidencia_id) as tipo_incidencia_id, min(fecha_inicio) as fecha_inicio, max(fecha_fin) as fecha_fin,
+                min(hora_inicio) as hora_inicio, min(hora_fin) as hora_fin, min(observaciones) as observaciones, min(folio) as folio,
+                min(registrado_por) as registrado_por, min(motivo_rechazo) as motivo_rechazo, count(*) as personas")
+            ->orderByRaw('min(incidencias.id) desc')->limit(40)->get()->load('tipo');
+        $lista = $deEseEstado(clone $base)->with(['empleado', 'tipo'])
+            ->when(isset($d['grupo']), fn ($q) => $q->delGrupo($d['grupo']), fn ($q) => $q->whereRaw("{$deGrupo} is null"))
+            ->when($ver === 'por_autorizar', fn ($q) => $q->orderBy('fecha_inicio')->orderBy('hora_inicio'), fn ($q) => $q->orderByDesc('fecha_inicio'))
+            ->orderBy('incidencias.id')
             ->paginate(30, ['*'], 'pagina')->withQueryString();
-        $usuarios = DB::table('usuarios')->whereIn('id', collect($lista->items())->flatMap(fn ($p) => [$p->registrado_por, $p->autorizado_por, $p->rechazado_por])->filter()->unique())
+        $usuarios = DB::table('usuarios')->whereIn('id', collect($lista->items())->flatMap(fn ($p) => [$p->registrado_por, $p->autorizado_por, $p->rechazado_por])
+            ->merge($grupos->pluck('registrado_por'))->filter()->unique())
             ->pluck('nombre', 'id');
         $persona = isset($d['empleado']) ? Empleado::find($d['empleado']) : null;
 
         return view('asistencia.permisos', [
             'permisos' => $lista, 'conteo' => $conteo, 'ver' => $ver, 'usuarios' => $usuarios,
+            'grupos' => $grupos, 'grupo' => $d['grupo'] ?? null,
+            'calendario' => $calendario->mes($u, $dia, $d['letra'] ?? null, filled($d['quien_dia'] ?? null) ? trim($d['quien_dia']) : null),
+            'areas' => $cuadricula->areasAgrupadas($u), 'tiposNomina' => TipoNomina::where('activo', true)->orderBy('nombre')->pluck('nombre', 'id'),
             'tipos' => PermisosAsistencia::TIPOS,
             'puedeRegistrar' => $u->tienePermiso('asistencia.capturar'),
             'puedeAutorizar' => $u->tienePermiso('asistencia.permisos_autorizar'),
             'esRh' => $u->tienePermiso('asistencia.todas_las_areas'),
-            'previo' => ['matricula' => $persona?->matricula, 'fecha' => $d['fecha'] ?? now()->toDateString(), 'empleado' => $persona],
+            'previo' => ['matricula' => $persona?->matricula, 'fecha' => $d['fecha'] ?? $dia, 'empleado' => $persona],
             'pendientes' => $pendientes->para($u, $cuadricula->periodo(null)),
         ]);
     }
 
-    public function store(Request $r): RedirectResponse
+    public function store(Request $r, PermisosEnGrupo $enGrupo): RedirectResponse
     {
         $u = $r->user();
         $r->merge(['tipo' => $r->input('tipo') ?: ($r->filled('hora_inicio') ? 'PERMISO_HORAS' : null),
-            'fecha_inicio' => $r->input('fecha_inicio') ?: $r->input('fecha')]);
+            'fecha_inicio' => $r->input('fecha_inicio') ?: $r->input('fecha'), 'quien' => $r->input('quien') ?: 'persona']);
         $porHoras = $r->input('tipo') === 'PERMISO_HORAS';
         $d = $r->validate([
             'tipo' => 'required|in:'.implode(',', array_keys(PermisosAsistencia::TIPOS)),
-            'matricula' => 'required|string|max:30',
+            'quien' => 'required|in:persona,lista,filtro',
+            'matricula' => 'nullable|required_if:quien,persona|string|max:30',
+            'matriculas' => 'nullable|required_if:quien,lista|string|max:20000',
+            'area' => 'nullable|integer|exists:departamentos,id,nivel,area',
+            'tipo_nomina' => 'nullable|integer|exists:tipos_nomina,id',
             'fecha_inicio' => 'required|date_format:Y-m-d',
             'fecha_fin' => $porHoras ? ['exclude'] : ['required', 'date_format:Y-m-d', 'after_or_equal:fecha_inicio'],   // por horas: un solo día
             'hora_inicio' => [$porHoras ? 'required' : 'nullable', self::HORA],
@@ -92,8 +126,18 @@ class PermisosController
         ], [
             'hora_fin.after' => 'La hora de fin debe ser después de la de inicio.', 'motivo.required' => 'Escribe el motivo.',
             'fecha_fin.after_or_equal' => '«Hasta» no puede ser antes de «desde».', 'tipo.required' => 'Elige qué se registra.',
+            'matricula.required_if' => 'Escribe la matrícula.', 'matriculas.required_if' => 'Escribe o pega las matrículas.',
         ], ['matricula' => 'matrícula', 'fecha_inicio' => 'desde', 'fecha_fin' => 'hasta', 'hora_inicio' => 'desde la hora', 'hora_fin' => 'hasta la hora']);
         $atras = redirect()->route('asistencia.permisos')->withInput();
+        if ($d['quien'] !== 'persona') {
+            try {
+                return redirect()->route('asistencia.permisos.grupo', $enGrupo->preparar($u, ['desde' => $d['fecha_inicio'], 'hasta' => $d['fecha_fin'] ?? $d['fecha_inicio'],
+                    'hora_inicio' => $porHoras ? $d['hora_inicio'] : null, 'hora_fin' => $porHoras ? $d['hora_fin'] : null,
+                    'area' => isset($d['area']) ? (int) $d['area'] : null, 'tipo_nomina' => isset($d['tipo_nomina']) ? (int) $d['tipo_nomina'] : null] + $d));
+            } catch (DomainException $e) {
+                return $atras->with('aviso', $e->getMessage());
+            }
+        }
 
         $empleado = Empleado::where('matricula', trim($d['matricula']))->first();
         if (! $empleado) {
@@ -177,6 +221,77 @@ class PermisosController
 
         return redirect()->route('asistencia.permisos')->with('estado', 'Listo: cancelado. '
             .$this->dias($res['hechos'], $res['omitidos'], 'regresó a lo que tenía', 'regresaron a lo que tenían'));
+    }
+
+    // ─────────────── en grupo (2026-12-23) ───────────────
+
+    public function grupo(Request $r, string $grupo, PermisosEnGrupo $enGrupo): View|RedirectResponse
+    {
+        $g = $enGrupo->leer($r->user(), $grupo);
+        if (! $g) {
+            return redirect()->route('asistencia.permisos')->with('aviso', 'Ese registro en grupo ya no está abierto. Si se registró, sale en la lista de abajo.');
+        }
+
+        return view('asistencia.permisos-grupo', ['grupo' => $grupo, 'g' => $g, 'avance' => $g['avance'], 'total' => count($g['ids']),
+            'listo' => $g['avance'] && $g['avance']['hechas'] >= count($g['ids']),
+            'revision' => $g['avance'] ? null : $enGrupo->revision($g),
+            'muestra' => Empleado::whereIn('id', array_slice($g['ids'], 0, 12))->orderBy('matricula')->get(['id', 'matricula', 'nombre_completo']),
+            'tipo' => PermisosAsistencia::TIPOS[$g['tipo']], 'autoriza' => $r->user()->tienePermiso('asistencia.permisos_autorizar')]);
+    }
+
+    public function grupoRegistrar(Request $r, string $grupo, PermisosEnGrupo $enGrupo): RedirectResponse|JsonResponse
+    {
+        return $this->porPartes($r, fn () => $enGrupo->avanzar($r->user(), $grupo), route('asistencia.permisos.grupo', $grupo), 'Listo: registro en grupo terminado.');
+    }
+
+    public function grupoDescartar(Request $r, string $grupo, PermisosEnGrupo $enGrupo): RedirectResponse
+    {
+        $enGrupo->descartar($r->user(), $grupo);
+
+        return redirect()->route('asistencia.permisos')->with('estado', 'No se registró a nadie más de ese grupo.');
+    }
+
+    public function grupoAutorizar(Request $r, string $grupo, PermisosEnGrupo $enGrupo): RedirectResponse|JsonResponse
+    {
+        return $this->porPartes($r, fn () => $enGrupo->accion($r->user(), $grupo, 'autorizar'), route('asistencia.permisos'), 'Listo: grupo autorizado.');
+    }
+
+    public function grupoRechazar(Request $r, string $grupo, PermisosEnGrupo $enGrupo): RedirectResponse|JsonResponse
+    {
+        $d = $r->validate(['motivo_rechazo' => 'required|string|min:5|max:500'], ['motivo_rechazo.required' => 'Para rechazar o anular escribe el motivo.'],
+            ['motivo_rechazo' => 'motivo']);
+
+        return $this->porPartes($r, fn () => $enGrupo->accion($r->user(), $grupo, 'rechazar', $d['motivo_rechazo']), route('asistencia.permisos'),
+            'Listo: grupo anulado o rechazado. Sus días regresaron a lo que tenían.');
+    }
+
+    public function grupoCancelar(Request $r, string $grupo, PermisosEnGrupo $enGrupo): RedirectResponse|JsonResponse
+    {
+        return $this->porPartes($r, fn () => $enGrupo->accion($r->user(), $grupo, 'cancelar'), route('asistencia.permisos'),
+            'Listo: grupo cancelado. Sus días regresaron a lo que tenían.');
+    }
+
+    /** Una petición de un trabajo por partes: JSON para la pantalla (JS, parte 11) o, sin JavaScript, de regreso a la página. */
+    private function porPartes(Request $r, Closure $paso, string $url, string $listo): RedirectResponse|JsonResponse
+    {
+        $json = $r->expectsJson();
+        try {
+            $e = $paso();
+        } catch (DomainException $ex) {
+            return $json ? response()->json(['ok' => false, 'error' => $ex->getMessage()], 422) : back()->with('aviso', $ex->getMessage());
+        }
+        if ($e === null) {
+            return $json ? response()->json(['ok' => false, 'ocupado' => true], 409)
+                : back()->with('aviso', 'Ya está corriendo (en otra pestaña, o la petición anterior no ha terminado). Espera un momento.');
+        }
+        if ($e['listo']) {
+            $r->session()->flash('estado', $listo);
+        }
+        if ($json) {
+            return response()->json(['ok' => true, 'url' => $url] + $e);
+        }
+
+        return $e['listo'] ? redirect($url) : back()->with('aviso', 'Van '.number_format($e['capturas']).' de '.number_format($e['total']).' personas. Presiona otra vez para seguir.');
     }
 
     /** Aviso si el permiso no es de las áreas de esta cuenta. */

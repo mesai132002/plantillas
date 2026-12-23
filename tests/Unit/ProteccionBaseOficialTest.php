@@ -31,6 +31,7 @@ class ProteccionBaseOficialTest extends TestCase
         $this->assertTrue($this->prohibe(['artisan', 'migrate:fresh', '--database=pgsql_oficial']));
         $this->assertTrue($this->prohibe(['artisan', 'db:wipe', '--database', 'pgsql_oficial']));
         $this->assertTrue($this->prohibe(['artisan', 'migrate:rollback'], 'pgsql_oficial'));
+        $this->assertTrue($this->prohibe(['artisan', 'migrate:fresh', '--database=pgsql_revision']), 'La del servidor de revisión también.');
     }
 
     public function test_en_el_servidor_la_base_plantillas_se_protege_aunque_la_conexion_se_llame_pgsql(): void

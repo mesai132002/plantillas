@@ -3,15 +3,21 @@
 namespace App\Http\Controllers\Web;
 
 use App\Domains\Asistencia\Models\Horario;
+use App\Domains\Asistencia\Services\CuadriculaAsistencia;
+use App\Domains\Asistencia\Services\PermisosEnGrupo;
 use App\Domains\Asistencia\Services\ResolutorHorario;
 use App\Domains\Organizacion\Models\Departamento;
 use App\Domains\Organizacion\Models\Puesto;
 use App\Domains\Personal\Models\Empleado;
 use App\Domains\Personal\Models\TipoNomina;
+use App\Domains\Personal\Services\Adscripciones;
 use App\Domains\Seguridad\Services\Bitacora;
+use Carbon\CarbonImmutable;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -28,21 +34,41 @@ use Illuminate\Validation\ValidationException;
  *
  * A quién aplica (capa) y cuál gana: App\Domains\Asistencia\Services\ResolutorHorario. Dos horarios de la MISMA selección no se
  * pueden encimar en fechas (se avisa cuál estorba). Cada alta, cambio o término queda en la bitácora con lo de antes y lo de después.
+ * 2026-12-23 (Alejandro): el mismo horario a VARIAS áreas (departamentos[]) o a VARIAS personas (matriculas: una lista) de una vez: uno por
+ * cada una, todos o ninguno; «reemplazar» termina el día anterior el que ya tenían. La lista se filtra (?capa= ?area= ?tipo= ?de=) y va
+ * por páginas; el área o el tipo también encuentran los horarios propios de su gente de hoy.
  * 2026-12-18 (A7): la capa «tipo» es el tipo de nómina (tipo_nomina_id) y la persona se escribe por su matrícula.
  */
 class HorariosController
 {
     public function __construct(private Bitacora $bitacora) {}
 
-    public function index(Request $r, ResolutorHorario $resolutor): View
+    /** Personas (o áreas) que se aceptan de una vez. */
+    private const MAX_VARIAS = 1000;
+
+    public function index(Request $r, ResolutorHorario $resolutor, CuadriculaAsistencia $cuadricula): View
     {
-        $d = $r->validate(['ver' => 'nullable|in:vigentes,todos', 'buscar' => 'nullable|string|max:100', 'fecha' => 'nullable|date_format:Y-m-d']);
+        $d = $r->validate(['capa' => 'nullable|in:'.implode(',', ResolutorHorario::ORDEN), 'area' => 'nullable|integer|min:1', 'tipo' => 'nullable|integer|min:1',
+            'de' => 'nullable|string|max:100', 'ver' => 'nullable|in:vigentes,todos', 'buscar' => 'nullable|string|max:100', 'fecha' => 'nullable|date_format:Y-m-d']);
         $ver = $d['ver'] ?? 'vigentes';
         $hoy = now()->toDateString();
+        $area = isset($d['area']) ? (int) $d['area'] : null;
+        $tipo = isset($d['tipo']) ? (int) $d['tipo'] : null;
+        $de = trim((string) ($d['de'] ?? ''));
         $horarios = Horario::with(['departamento', 'tipoNomina', 'puesto', 'empleado'])
             ->when($ver === 'vigentes', fn ($q) => $q->where(fn ($w) => $w->whereNull('vigente_hasta')->orWhere('vigente_hasta', '>=', $hoy)))
-            ->orderByDesc('vigente_desde')->get()
-            ->sortBy(fn (Horario $h) => array_search($h->capa(), ResolutorHorario::ORDEN, true).'|'.$h->aQuien())->values();
+            ->when($d['capa'] ?? null, fn ($q, $capa) => $q->deCapa($capa))
+            ->when($area || $tipo, fn ($q) => $q->where(fn ($w) => $w
+                ->where(fn ($x) => $x->when($area, fn ($y) => $y->where('horarios.departamento_id', $area))->when($tipo, fn ($y) => $y->where('horarios.tipo_nomina_id', $tipo)))
+                ->orWhereExists(Adscripciones::existeEn('horarios.empleado_id', $area ? [$area] : null, $hoy, $hoy, $tipo))))
+            ->when($de !== '', fn ($q) => $q->where(fn ($w) => $w->where('horarios.nombre', 'ilike', "%{$de}%")
+                ->orWhereHas('empleado', fn ($e) => $e->buscar($de))->orWhereHas('departamento', fn ($x) => $x->where('nombre', 'ilike', "%{$de}%"))
+                ->orWhereHas('puesto', fn ($x) => $x->where('nombre', 'ilike', "%{$de}%"))))
+            ->orderByRaw(Horario::ORDEN_SQL)
+            ->orderBy(Departamento::withTrashed()->select('nombre')->whereColumn('departamentos.id', 'horarios.departamento_id'))
+            ->orderBy(Empleado::withTrashed()->select('matricula')->whereColumn('empleados.id', 'horarios.empleado_id'))
+            ->orderByDesc('vigente_desde')->orderBy('horarios.id')
+            ->paginate(50, ['*'], 'pagina')->withQueryString();
 
         // «¿Qué horario le toca a…?»
         $fecha = $d['fecha'] ?? $hoy;
@@ -56,13 +82,19 @@ class HorariosController
 
         return view('asistencia.horarios', [
             'horarios' => $horarios, 'ver' => $ver, 'hoy' => $hoy,
+            'filtro' => ['capa' => $d['capa'] ?? null, 'area' => $area, 'tipo' => $tipo, 'de' => $de],
+            'areas' => $cuadricula->areasAgrupadas($r->user()), 'tipos' => TipoNomina::where('activo', true)->orderBy('nombre')->pluck('nombre', 'id'),
             'consulta' => ['buscar' => $buscar, 'fecha' => $fecha, 'persona' => $persona, 'cadena' => $cadena],
         ]);
     }
 
-    public function create(): View
+    /** ?area= y ?tipo= (del filtro de la lista) llegan ya elegidos. */
+    public function create(Request $r): View
     {
+        $d = $r->validate(['area' => 'nullable|integer|exists:departamentos,id,nivel,area', 'tipo' => 'nullable|integer|exists:tipos_nomina,id']);
+
         return view('asistencia.horario-formulario', $this->catalogos() + ['horario' => new Horario([
+            'departamento_id' => $d['area'] ?? null, 'tipo_nomina_id' => $d['tipo'] ?? null,
             'entrada' => '09:00', 'salida' => '16:00', 'descanso' => 'S,D', 'tolerancia_min' => 10, 'limite_falta_min' => 30,
             'tolerancia_salida_min' => 0, 'vigente_desde' => now()->toDateString(),
         ])]);
@@ -70,11 +102,34 @@ class HorariosController
 
     public function store(Request $r): RedirectResponse
     {
-        $datos = $this->validar($r);
-        $h = Horario::create($datos);
-        $this->bitacora->registrar('asistencia.horario_creado', 'horario', $h->id, ['capa' => $h->capa()] + $this->foto($h));
+        [$columnas, $selecciones] = $this->validar($r);
+        $reemplazados = 0;
+        DB::transaction(function () use ($r, $columnas, $selecciones, &$reemplazados, &$h) {
+            $chocan = [];
+            foreach ($selecciones as $quien => $seleccion) {
+                $datos = $seleccion + $columnas;
+                $viejos = $this->chocan($datos)->get();
+                if ($viejos->isNotEmpty() && $r->boolean('reemplazar') && $viejos->count() === 1 && $this->sePuedeTerminar($viejos[0], $datos)) {
+                    $this->ponerFin($viejos[0], CarbonImmutable::parse($datos['vigente_desde'])->subDay()->toDateString());
+                    $reemplazados++;
+                } elseif ($viejos->isNotEmpty()) {
+                    $chocan[$quien] = $viejos[0];
 
-        return redirect()->route('asistencia.horarios')->with('estado', "Listo: horario «{$h->nombre}» guardado para {$h->load(['departamento', 'tipoNomina', 'puesto', 'empleado'])->aQuien()}.");
+                    continue;
+                }
+                $h = Horario::create($datos);
+                $this->bitacora->registrar('asistencia.horario_creado', 'horario', $h->id, ['capa' => $h->capa()] + $this->foto($h));
+            }
+            if ($chocan !== []) {   // todos o ninguno
+                throw ValidationException::withMessages(['vigente_desde' => $this->porQueChocan($chocan, count($selecciones))]);
+            }
+        });
+        $n = count($selecciones);
+        $para = $n === 1 ? $h->load(['departamento', 'tipoNomina', 'puesto', 'empleado'])->aQuien()
+            : $n.' '.($h->empleado_id ? 'personas' : 'áreas');
+
+        return redirect()->route('asistencia.horarios')->with('estado', "Listo: horario «{$h->nombre}» guardado para {$para}."
+            .($reemplazados ? ' Se '.($reemplazados === 1 ? 'terminó 1 horario anterior.' : "terminaron {$reemplazados} horarios anteriores.") : ''));
     }
 
     public function edit(Horario $horario): View
@@ -85,7 +140,12 @@ class HorariosController
     public function update(Request $r, Horario $horario): RedirectResponse
     {
         $antes = $this->foto($horario);
-        $horario->update($this->validar($r, $horario));
+        [$columnas, $selecciones] = $this->validar($r, $horario);
+        $datos = reset($selecciones) + $columnas;
+        if ($choca = $this->chocan($datos, $horario)->first()) {
+            throw ValidationException::withMessages(['vigente_desde' => $this->porQueChocan([$choca], 1)]);
+        }
+        $horario->update($datos);
         $despues = $this->foto($horario->fresh());
         $cambios = array_keys(array_diff_assoc(array_map('strval', $despues), array_map('strval', $antes)));
         if ($cambios === []) {
@@ -101,22 +161,42 @@ class HorariosController
     {
         $d = $r->validate(['hasta' => 'required|date_format:Y-m-d|after_or_equal:'.$horario->vigente_desde->toDateString()],
             ['hasta.after_or_equal' => 'El último día no puede ser antes de que empezara el horario.'], ['hasta' => 'último día']);
-        $antes = $horario->vigente_hasta?->toDateString();
-        $horario->update(['vigente_hasta' => $d['hasta']]);
-        $this->bitacora->registrar('asistencia.horario_terminado', 'horario', $horario->id, ['vigente_hasta_antes' => $antes, 'vigente_hasta' => $d['hasta']]);
+        $this->ponerFin($horario, $d['hasta']);
 
         return redirect()->route('asistencia.horarios')->with('estado', "Listo: «{$horario->nombre}» aplica hasta el ".date('d/m/Y', strtotime($d['hasta'])).'.');
     }
 
-    /** Valida el formulario y regresa las columnas, con vacío lo que no es de la capa elegida. */
+    private function ponerFin(Horario $h, string $hasta): void
+    {
+        $antes = $h->vigente_hasta?->toDateString();
+        $h->update(['vigente_hasta' => $hasta]);
+        $this->bitacora->registrar('asistencia.horario_terminado', 'horario', $h->id, ['vigente_hasta_antes' => $antes, 'vigente_hasta' => $hasta]);
+    }
+
+    /** «Reemplazar»: solo si el viejo empezó antes y no sigue después de que termine el nuevo (quedaría un hueco). */
+    private function sePuedeTerminar(Horario $viejo, array $nuevo): bool
+    {
+        return $viejo->vigente_desde->toDateString() < $nuevo['vigente_desde']
+            && ($nuevo['vigente_hasta'] === null || ($viejo->vigente_hasta && $viejo->vigente_hasta->toDateString() <= $nuevo['vigente_hasta']));
+    }
+
+    /**
+     * Valida el formulario.
+     *
+     * @return array{0:array, 1:array<string, array>}  las columnas comunes, y a quién: «quién es» => sus columnas (vacío lo que no es
+     *                                                  de la capa elegida). Al editar o en general, tipo y puesto, siempre uno.
+     */
     private function validar(Request $r, ?Horario $actual = null): array
     {
         $d = $r->validate([
             'capa' => 'required|in:'.implode(',', ResolutorHorario::ORDEN),
-            'departamento_id' => 'nullable|required_if:capa,area,area_tipo|integer|exists:departamentos,id,nivel,area',
+            'departamento_id' => 'nullable|integer|exists:departamentos,id,nivel,area',
+            'departamentos' => 'nullable|array|max:'.self::MAX_VARIAS,
+            'departamentos.*' => 'integer|exists:departamentos,id,nivel,area',
             'tipo_nomina_id' => 'nullable|required_if:capa,tipo,area_tipo|integer|exists:tipos_nomina,id',
             'puesto_id' => 'nullable|required_if:capa,puesto|integer|exists:puestos,id',
-            'matricula' => 'nullable|required_if:capa,persona|string|max:30',
+            'matricula' => 'nullable|string|max:30',
+            'matriculas' => 'nullable|string|max:20000',
             'nombre' => 'required|string|max:80',
             'entrada' => 'required|date_format:H:i',
             'salida' => 'required|date_format:H:i|different:entrada',
@@ -140,18 +220,17 @@ class HorariosController
         ]);
 
         $capa = $d['capa'];
-        $empleadoId = null;
-        if ($capa === 'persona') {
-            $empleadoId = Empleado::where('matricula', trim($d['matricula']))->value('id');
-            if (! $empleadoId) {
-                throw ValidationException::withMessages(['matricula' => 'No existe la matrícula '.trim($d['matricula']).'.']);
-            }
-        }
-        $columnas = [
-            'empleado_id' => $empleadoId,
-            'puesto_id' => $capa === 'puesto' ? (int) $d['puesto_id'] : null,
-            'departamento_id' => in_array($capa, ['area', 'area_tipo'], true) ? (int) $d['departamento_id'] : null,
-            'tipo_nomina_id' => in_array($capa, ['tipo', 'area_tipo'], true) ? (int) $d['tipo_nomina_id'] : null,
+        $nadie = ['empleado_id' => null, 'puesto_id' => null, 'departamento_id' => null, 'tipo_nomina_id' => null];
+        $selecciones = match ($capa) {
+            'persona' => array_map(fn ($id) => ['empleado_id' => $id] + $nadie, $this->personas($d, $actual !== null)),
+            'puesto' => ['' => ['puesto_id' => (int) $d['puesto_id']] + $nadie],
+            'area', 'area_tipo' => array_map(fn ($id) => ['departamento_id' => $id,
+                'tipo_nomina_id' => $capa === 'area_tipo' ? (int) $d['tipo_nomina_id'] : null] + $nadie, $this->areas($d, $actual !== null)),
+            'tipo' => ['' => ['tipo_nomina_id' => (int) $d['tipo_nomina_id']] + $nadie],
+            default => ['' => $nadie],
+        };
+
+        return [[
             'nombre' => trim($d['nombre']),
             'entrada' => $d['entrada'],
             'salida' => $d['salida'],
@@ -162,10 +241,62 @@ class HorariosController
             'vigente_desde' => $d['vigente_desde'],
             'vigente_hasta' => $d['vigente_hasta'] ?? null,
             'fundamento' => filled($d['fundamento'] ?? null) ? trim($d['fundamento']) : null,
-        ];
+        ], $selecciones];
+    }
 
-        // Misma selección y fechas encimadas: se avisa cuál estorba.
-        $choca = Horario::query()
+    /** @return array<string, int>  matrícula => id. De la lista (alta) o la única (al editar). */
+    private function personas(array $d, bool $una): array
+    {
+        $campo = $una || filled($d['matricula'] ?? null) ? 'matricula' : 'matriculas';
+        $matriculas = $campo === 'matricula' ? array_filter([trim((string) ($d['matricula'] ?? ''))], filled(...)) : PermisosEnGrupo::separar((string) ($d['matriculas'] ?? ''));
+        $ids = Empleado::whereIn('matricula', $matriculas)->pluck('id', 'matricula')->all();
+        $noEstan = array_diff($matriculas, array_map('strval', array_keys($ids)));   // PHP vuelve número una llave como «12345»
+        $error = match (true) {
+            $matriculas === [] => $una ? 'Elige la matrícula.' : 'Escribe o pega al menos una matrícula.',
+            count($matriculas) > self::MAX_VARIAS => 'Son más de '.number_format(self::MAX_VARIAS).' matrículas: hazlo en partes, o pon el horario al área o al tipo de nómina.',
+            count($noEstan) === 1 => 'No existe la matrícula '.reset($noEstan).'.',
+            $noEstan !== [] => 'No existen estas matrículas: '.implode(', ', array_slice($noEstan, 0, 20)).(count($noEstan) > 20 ? '…' : '').'.',
+            default => null,
+        };
+
+        return $error === null ? $ids : throw ValidationException::withMessages([$campo => $error]);
+    }
+
+    /** @return array<string, int>  nombre => id. Las marcadas (alta) o la única (al editar). */
+    private function areas(array $d, bool $una): array
+    {
+        $ids = ! $una && ! empty($d['departamentos']) ? $d['departamentos'] : array_filter([$d['departamento_id'] ?? null]);
+        if ($ids === []) {
+            throw ValidationException::withMessages(['departamento_id' => 'Elige el área.']);
+        }
+
+        // Hay áreas con el mismo nombre en direcciones distintas: la repetida lleva su clave, para que ninguna se pierda.
+        $areas = [];
+        foreach (Departamento::whereIn('id', $ids)->orderBy('nombre')->orderBy('id')->get(['id', 'nombre', 'clave']) as $x) {
+            $areas[isset($areas[$x->nombre]) ? "{$x->nombre} ({$x->clave}, {$x->id})" : $x->nombre] = $x->id;
+        }
+
+        return $areas;
+    }
+
+    /** @param  array<string, Horario>  $chocan  a quién => el horario que estorba */
+    private function porQueChocan(array $chocan, int $total): string
+    {
+        if ($total > 1) {
+            return (count($chocan) === 1 ? 'Ya tiene' : 'Ya tienen').' un horario en esas fechas: '.implode(', ', array_slice(array_keys($chocan), 0, 20))
+                .(count($chocan) > 20 ? '… ('.count($chocan).')' : '').'. No se guardó ninguno. Quítalas de la selección o marca «Reemplazar el que ya tengan» (sirve si el anterior empezó antes que este).';
+        }
+        $choca = reset($chocan);
+
+        return "Ya hay un horario para esa misma selección en esas fechas: «{$choca->nombre}», desde el "
+            .$choca->vigente_desde->format('d/m/Y').($choca->vigente_hasta ? ' hasta el '.$choca->vigente_hasta->format('d/m/Y') : ', sin fecha de fin')
+            .'. Termínalo antes (botón «Terminar» o, si el nuevo empieza después, «Reemplazar») o elige otras fechas.';
+    }
+
+    /** Los de la misma selección con fechas encimadas. */
+    private function chocan(array $columnas, ?Horario $actual = null): Builder
+    {
+        return Horario::query()
             ->when($actual, fn ($q) => $q->whereKeyNot($actual->id))
             ->where(fn ($q) => $this->igual($q, 'empleado_id', $columnas['empleado_id']))
             ->where(fn ($q) => $this->igual($q, 'puesto_id', $columnas['puesto_id']))
@@ -173,14 +304,7 @@ class HorariosController
             ->where(fn ($q) => $this->igual($q, 'tipo_nomina_id', $columnas['tipo_nomina_id']))
             ->where(fn ($q) => $q->whereNull('vigente_hasta')->orWhere('vigente_hasta', '>=', $columnas['vigente_desde']))
             ->when($columnas['vigente_hasta'], fn ($q, $hasta) => $q->where('vigente_desde', '<=', $hasta))
-            ->orderBy('vigente_desde')->first();
-        if ($choca) {
-            throw ValidationException::withMessages(['vigente_desde' => "Ya hay un horario para esa misma selección en esas fechas: «{$choca->nombre}», desde el "
-                .$choca->vigente_desde->format('d/m/Y').($choca->vigente_hasta ? ' hasta el '.$choca->vigente_hasta->format('d/m/Y') : ', sin fecha de fin')
-                .'. Termínalo antes (botón «Terminar») o elige otras fechas.']);
-        }
-
-        return $columnas;
+            ->orderBy('vigente_desde');
     }
 
     private function igual($q, string $columna, ?int $valor)

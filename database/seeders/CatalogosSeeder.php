@@ -139,6 +139,7 @@ class CatalogosSeeder extends Seeder
             ['VACACIONES', 'Vacaciones', 'V', true, false],
             ['COMISION', 'Comisión', 'C', true, false],
             ['DIA_ECONOMICO', 'Día económico', 'DE', true, false],
+            ['DIA_INHABIL', 'Día inhábil', 'DF', true, false],   // 2026-12-23: lo pone RH, a una persona, un área o todas
             // A6: los permisos ponen su letra en el día (Ivan, P2: también el de horas) y nunca descuentan solos (P3). 2026-12-18:
             // «PED» el de día completo y «PEH» el de horas (antes los dos «PE»).
             ['PERMISO', 'Permiso (día completo)', 'PED', true, false],

@@ -80,7 +80,7 @@ Route::middleware('auth')->group(function () {
         });
     Route::get('/asistencia/horarios', [HorariosController::class, 'index'])->middleware('permiso:asistencia.horarios')->name('asistencia.horarios');
 
-    // Permisos y periodos: los registra el área (o RH), los autoriza RH (2026-12-16 A3f por horas; 2026-12-17 A6 día completo,
+    // Inhábiles y permisos (antes «Permisos y periodos»): los registra el área (o RH), los autoriza RH (2026-12-16 A3f por horas; 2026-12-17 A6 día completo,
     // vacaciones, día económico, incapacidad, comisión). Detalle en Web\PermisosController.
     Route::get('/asistencia/permisos', [PermisosController::class, 'index'])->name('asistencia.permisos');   // revisa permisos adentro
     Route::prefix('asistencia/permisos')->name('asistencia.permisos')->controller(PermisosController::class)->group(function () {
@@ -89,6 +89,13 @@ Route::middleware('auth')->group(function () {
         Route::post('/{permiso}/rechazar', 'rechazar')->whereNumber('permiso')->middleware('permiso:asistencia.permisos_autorizar')->name('.rechazar');
         Route::post('/{permiso}/cambiar', 'cambiar')->whereNumber('permiso')->middleware('permiso:asistencia.permisos_autorizar')->name('.cambiar');
         Route::delete('/{permiso}', 'cancelar')->whereNumber('permiso')->middleware('permiso:asistencia.capturar')->name('.cancelar');
+        // En grupo (2026-12-23): se revisa y luego se registra por partes; después, autorizar, anular o cancelar a todo el grupo.
+        Route::get('/grupo/{grupo}', 'grupo')->where('grupo', '[a-f0-9]{32}')->middleware('permiso:asistencia.capturar')->name('.grupo');
+        Route::post('/grupo/{grupo}/registrar', 'grupoRegistrar')->where('grupo', '[a-f0-9]{32}')->middleware('permiso:asistencia.capturar')->name('.grupo.registrar');
+        Route::post('/grupo/{grupo}/descartar', 'grupoDescartar')->where('grupo', '[a-f0-9]{32}')->middleware('permiso:asistencia.capturar')->name('.grupo.descartar');
+        Route::post('/grupo/{grupo}/autorizar', 'grupoAutorizar')->where('grupo', '[a-f0-9]{32}')->middleware('permiso:asistencia.permisos_autorizar')->name('.grupo.autorizar');
+        Route::post('/grupo/{grupo}/rechazar', 'grupoRechazar')->where('grupo', '[a-f0-9]{32}')->middleware('permiso:asistencia.permisos_autorizar')->name('.grupo.rechazar');
+        Route::post('/grupo/{grupo}/cancelar', 'grupoCancelar')->where('grupo', '[a-f0-9]{32}')->middleware('permiso:asistencia.capturar')->name('.grupo.cancelar');
     });
 
     // Ficha de la persona y su cuenta de trabajador (2026-12-18, A7b). Detalle en Web\FichaController.

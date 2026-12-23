@@ -31,6 +31,10 @@ use Illuminate\Support\Facades\DB;
  *   cancelar     Quien lo registró (o RH) mientras sigue por autorizar: los días regresan y el permiso se borra (suave).
  *   cambiarTipo  RH cambia uno de día completo a otro tipo (p. ej. el Permiso que en realidad fue Incapacidad), con motivo: sus
  *                días cambian de letra y queda autorizado.
+ *   DÍA INHÁBIL  (2026-12-23) pone «DF»; solo RH. Nunca cambia un día que ya tenga registro (quien vino a trabajar se queda con su
+ *                «A») y no se encima con unas vacaciones: el día inhábil que cae dentro simplemente no se cuenta como de vacaciones.
+ *   EN GRUPO     (2026-12-23) muchas personas a la vez: PermisosEnGrupo llama a registrar() por cada una con $origen['grupo']. En
+ *                grupo (menos por horas) solo se llenan los días SIN registro, y a quien no le quede ninguno no se le registra nada.
  * Cada día que pone guarda en asistencia_diaria.datos_origen {incidencia_id, antes} (lo que tenía, para regresarlo). Un día
  * que alguien corrige a mano después pierde ese vínculo y ya no se toca. Todo pasa por RegistroAsistencia (historial con
  * motivo, RH gana, día cerrado) y cada acción deja un evento en la bitácora. NADA descuenta por sí solo (Ivan, P3): el Permiso
@@ -46,6 +50,7 @@ class PermisosAsistencia
         'DIA_ECONOMICO' => 'Día económico',
         'INCAPACIDAD' => 'Incapacidad',
         'COMISION' => 'Comisión',
+        'DIA_INHABIL' => 'Día inhábil',
     ];
 
     /** Un rango no puede pasar de estos días (una incapacidad larga se registra en partes). */
@@ -54,12 +59,17 @@ class PermisosAsistencia
     public function __construct(private RegistroAsistencia $registro, private ResolutorHorario $horarios, private Bitacora $bitacora) {}
 
     /**
+     * @param  array{grupo?:string, festivos?:list<int>}  $origen  si es parte de un registro en grupo (PermisosEnGrupo)
      * @return array{permiso:Incidencia, puestos:int, omitidos:array<string,string>}  omitidos: fecha => por qué no se tocó
      */
     public function registrar(User $u, Empleado $e, string $tipoClave, string $desde, string $hasta, ?string $horaInicio,
-        ?string $horaFin, ?string $folio, string $motivo): array
+        ?string $horaFin, ?string $folio, string $motivo, array $origen = []): array
     {
         $tipo = $this->tipo($tipoClave);
+        $inhabil = $tipoClave === 'DIA_INHABIL';
+        if ($inhabil && ! $u->tienePermiso('asistencia.todas_las_areas')) {
+            throw new DomainException('Los días inhábiles los pone RH.');
+        }
         $porHoras = $tipoClave === 'PERMISO_HORAS';
         if ($porHoras) {
             $hasta = $desde;
@@ -78,22 +88,27 @@ class PermisosAsistencia
         if (! $u->puedeAtenderDepartamento($e->departamentoEn($desde), true)) {
             throw new DomainException('Esa persona no está, ese día, en un área donde puedas capturar.');
         }
-        $this->revisarQueNoSeEncime($e, $desde, $hasta, $horaInicio, $horaFin);
-        $fechas = $porHoras ? [$desde] : $this->diasLaborables($e, $desde, $hasta);
+        $this->revisarQueNoSeEncime($e, $desde, $hasta, $horaInicio, $horaFin, $inhabil);
+        $fechas = $porHoras ? [$desde] : $this->diasLaborables($e, $desde, $hasta, $inhabil);
+        $soloVacios = $inhabil || (isset($origen['grupo']) && ! $porHoras);
         if ($fechas === []) {
             throw new DomainException('Entre esas fechas no hay días laborables para esa persona (son descanso o festivo).');
         }
         $autoriza = $u->tienePermiso('asistencia.permisos_autorizar');
 
-        return DB::transaction(function () use ($u, $e, $tipo, $tipoClave, $desde, $hasta, $horaInicio, $horaFin, $folio, $motivo, $fechas, $porHoras, $autoriza) {
+        return DB::transaction(function () use ($u, $e, $tipo, $tipoClave, $desde, $hasta, $horaInicio, $horaFin, $folio, $motivo, $fechas, $porHoras, $autoriza, $origen, $soloVacios) {
             $p = Incidencia::create([
+                'datos_origen' => $origen ?: null,
                 'empleado_id' => $e->id, 'tipo_incidencia_id' => $tipo->id, 'fecha_inicio' => $desde, 'fecha_fin' => $hasta,
                 'hora_inicio' => $horaInicio, 'hora_fin' => $horaFin, 'dias' => $porHoras ? 0 : count($fechas),
                 'folio' => filled($folio) ? trim($folio) : null, 'observaciones' => trim($motivo), 'registrado_por' => $u->id,
                 'autorizado_por' => $autoriza ? $u->id : null, 'autorizado_en' => $autoriza ? now() : null,
             ]);
             [$puestos, $omitidos] = $this->ponerDias($u, $p, $e, $tipo->codigoAsistencia, $fechas, $porHoras,
-                'Registro de '.mb_strtolower(self::TIPOS[$tipoClave]).' #'.$p->id);
+                'Registro de '.mb_strtolower(self::TIPOS[$tipoClave]).' #'.$p->id, $soloVacios);
+            if ($soloVacios && $puestos === 0) {   // no queda nada que registrar: se deshace (transacción) y se dice por qué
+                throw new DomainException('No se registró: '.implode('; ', array_unique($omitidos)).'.');
+            }
             $this->bitacora->registrar('asistencia.permiso_registrado', 'incidencia', $p->id, [
                 'empleado_id' => $e->id, 'tipo' => $tipoClave, 'desde' => $desde, 'hasta' => $hasta,
                 'horas' => $porHoras ? $p->horas() : null, 'folio' => $p->folio, 'dias' => count($fechas),
@@ -176,7 +191,9 @@ class PermisosAsistencia
         }
 
         return DB::transaction(function () use ($u, $p, $nuevo, $tipoClave, $antes, $motivo) {
-            $p->update(['tipo_incidencia_id' => $nuevo->id] + ($p->estado() === 'por_autorizar' ? ['autorizado_por' => $u->id, 'autorizado_en' => now()] : []));
+            // Al cambiar de tipo deja de ser parte de su grupo (2026-12-23): autorizar o anular el grupo ya no lo toca.
+            $origen = array_diff_key($p->datos_origen ?? [], ['grupo' => 1, 'festivos' => 1]);
+            $p->update(['tipo_incidencia_id' => $nuevo->id, 'datos_origen' => $origen ?: null] + ($p->estado() === 'por_autorizar' ? ['autorizado_por' => $u->id, 'autorizado_en' => now()] : []));
             $p->setRelation('tipo', $nuevo);
             [$hechos, $omitidos] = $this->deshacerDias($u, $p, 'Se cambió el permiso #'.$p->id.' a '.mb_strtolower(self::TIPOS[$tipoClave]).': '.trim($motivo),
                 $nuevo->codigoAsistencia);
@@ -204,10 +221,19 @@ class PermisosAsistencia
                 ['columna' => 'incidencias.fecha_inicio'])));
     }
 
-    /** Los días laborables de la persona entre dos fechas: sin descansos de su horario (sin horario: sábado y domingo) ni festivos. */
-    public function diasLaborables(Empleado $e, string $desde, string $hasta): array
+    /** Carga de una vez las adscripciones de muchas personas (registro en grupo). */
+    public function precargar(array $empleadoIds): void
     {
-        $festivos = DiaFestivo::whereBetween('fecha', [$desde, $hasta])->get(['fecha', 'departamento_id'])
+        $this->horarios->precargar($empleadoIds);
+    }
+
+    /**
+     * Los días laborables de la persona entre dos fechas: sin descansos de su horario (sin horario: sábado y domingo) ni festivos.
+     * Con $conFestivos los festivos sí salen (para poner un día inhábil, que es justo lo que los marca).
+     */
+    public function diasLaborables(Empleado $e, string $desde, string $hasta, bool $conFestivos = false): array
+    {
+        $festivos = $conFestivos ? collect() : DiaFestivo::whereBetween('fecha', [$desde, $hasta])->get(['fecha', 'departamento_id'])
             ->map(fn ($f) => [CarbonImmutable::parse($f->fecha)->toDateString(), $f->departamento_id]);
         $dias = [];
         for ($d = CarbonImmutable::parse($desde); $d->lte(CarbonImmutable::parse($hasta)); $d = $d->addDay()) {
@@ -234,10 +260,14 @@ class PermisosAsistencia
         return $tipo;
     }
 
-    /** Dos permisos o periodos vivos de la misma persona no se enciman (los por horas sí, en horas distintas del mismo día). */
-    private function revisarQueNoSeEncime(Empleado $e, string $desde, string $hasta, ?string $horaInicio, ?string $horaFin): void
+    /**
+     * Dos permisos o periodos vivos de la misma persona no se enciman (los por horas sí, en horas distintas del mismo día). Un día
+     * inhábil solo se compara con otro día inhábil: puede caer dentro de unas vacaciones, y unas vacaciones pueden cruzarlo.
+     */
+    private function revisarQueNoSeEncime(Empleado $e, string $desde, string $hasta, ?string $horaInicio, ?string $horaFin, bool $inhabil = false): void
     {
-        $q = Incidencia::vigentes()->with('tipo')->where('empleado_id', $e->id)->entre($desde, $hasta);
+        $q = Incidencia::vigentes()->with('tipo')->where('empleado_id', $e->id)->entre($desde, $hasta)
+            ->whereHas('tipo', fn ($t) => $t->where('clave', $inhabil ? '=' : '!=', 'DIA_INHABIL'));
         $diaCompleto = (clone $q)->diaCompleto()->orderBy('fecha_inicio')->first();
         if ($diaCompleto) {
             throw new DomainException("Se encima con {$diaCompleto->tipo?->nombre} ({$diaCompleto->cuando()}) de esa persona.");
@@ -252,7 +282,7 @@ class PermisosAsistencia
     }
 
     /** Pone la letra en cada día. @return array{0:int, 1:array<string,string>} */
-    private function ponerDias(User $u, Incidencia $p, Empleado $e, CodigoAsistencia $codigo, array $fechas, bool $porHoras, string $motivo): array
+    private function ponerDias(User $u, Incidencia $p, Empleado $e, CodigoAsistencia $codigo, array $fechas, bool $porHoras, string $motivo, bool $soloVacios = false): array
     {
         $esRh = $u->tienePermiso('asistencia.todas_las_areas');
         $puestos = 0;
@@ -262,6 +292,7 @@ class PermisosAsistencia
             $departamento = $actual?->departamento_id ?? $e->departamentoEn($fecha);
             $porque = match (true) {
                 $actual?->estatus_validacion === 'cerrado' => 'el día está cerrado',
+                $soloVacios && $actual !== null => 'ya tiene registro «'.$actual->codigo?->clave.'»',
                 $actual?->estatus_validacion === 'validado' => 'ya estaba validado con «'.$actual->codigo?->clave.'» (si corresponde, cámbialo desde el día, con motivo)',
                 $actual?->fuente === 'rh' && ! $esRh => 'lo registró RH',
                 $departamento === null => 'ese día no tiene área',

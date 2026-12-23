@@ -5,13 +5,15 @@
 
     2026-12-22, REDISEÑO (Alejandro: que casi todo se vea sin bajar y que solo se desplace la lista «Por persona y día»). En escritorio y
     tableta la página mide lo que la pantalla (@section('clase', 'ui-fija'), CSS §26) y solo se desplaza la cuadrícula. De arriba abajo:
-      1. Título, «Lo que falta» (x-ui.desplegable + x-ui.pendientes, $pendientes) y los botones: Personas → personal, Permisos y
-         periodos → asistencia/permisos, Horarios → asistencia/horarios (RH), Importar archivo → asistencia/importar.
+      1. Título y «Lo que falta» (x-ui.desplegable + x-ui.pendientes, $pendientes). Personas, Inhábiles y permisos, Horarios e
+         Importar están en el submenú de Asistencia (2026-12-23, config/plantillas.php → menu → sub; antes, botones aquí).
       2. Filtros en una línea (en el teléfono, plegados). El de área va agrupado por Dirección ($areasAgrupadas).
       3. DÍA EN FOCO: ← el día →, sus cifras, «Validar los N del día» (POST /asistencia/validar-dia, con confirmación) y «Cierre del
          día» (desplegable: una fila por área con «Cerrar el día», POST /asistencia/cerrar-dia, o «Reabrir» con motivo, POST
          /asistencia/reabrir-dia; primero las que ya se pueden cerrar; con más de 8, un buscador). Datos: CierreDiario::estado → $cierres.
-      4. «Por persona y día»: las cifras del periodo, «Resumen» (desplegable: días por código, que también es la leyenda, y qué cuenta
+      4. LETRERO (2026-12-23): en letras grandes, a quién enseña la tabla: «Todas las personas» o los filtros puestos ($letrero,
+         AsistenciaController@letrero).
+         «Por persona y día»: las cifras del periodo, «Resumen» (desplegable: días por código, que también es la leyenda, y qué cuenta
          para la nómina), las páginas y la cuadrícula (x-ui.cuadricula): tocar un día → la persona en ese día (asistencia/persona) para
          capturar, corregir o validar. Un punto en la celda = jornada por revisar (llegó tarde o salió antes sin permiso autorizado).
     Teléfono: lo mismo, en una columna que sí se desplaza; las personas salen en tarjetas.
@@ -43,18 +45,6 @@
                 <x-ui.pendientes :avisos="$pendientes" />
             </x-ui.desplegable>
         @endunless
-        <div class="ui-acciones-cabeza">
-            <x-ui.boton tipo="borde" :href="route('personal')" icono="☺">Personas</x-ui.boton>
-            @if($puedePermisos)
-                <x-ui.boton tipo="borde" :href="route('asistencia.permisos')" icono="◔">Permisos y periodos</x-ui.boton>
-            @endif
-            @if($puedeHorarios)
-                <x-ui.boton tipo="borde" :href="route('asistencia.horarios')" icono="◷">Horarios</x-ui.boton>
-            @endif
-            @if($puedeImportar)
-                <x-ui.boton tipo="borde" :href="route('asistencia.importar')" icono="⇪">Importar archivo</x-ui.boton>
-            @endif
-        </div>
     </div>
 
     <details class="ui-as-filtros" data-abierto-escritorio open>
@@ -177,8 +167,8 @@
 
         {{-- Por persona y día --}}
         <section class="ui-panel ui-as-lista">
+            <h2 class="ui-as-letrero"><small>Por persona y día</small> {{ $letrero }}</h2>
             <div class="ui-as-lista-cabeza">
-                <h2>Por persona y día</h2>
                 <ul class="ui-as-cifras" aria-label="Cifras del periodo">
                     <li title="Con registros o adscritas en el periodo"><b>{{ number_format($resumen['personas']) }}</b> {{ $resumen['personas'] === 1 ? 'persona' : 'personas' }}</li>
                     <li title="{{ number_format($resumen['validados']) }} validados"><b>{{ number_format($resumen['registros']) }}</b> registros</li>

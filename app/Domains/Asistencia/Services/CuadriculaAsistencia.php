@@ -107,6 +107,16 @@ class CuadriculaAsistencia
             ->orderBy('nombre')->get(['id', 'clave', 'nombre', 'direccion_id']);
     }
 
+    /** Las mismas áreas, para un <select>: agrupadas por Dirección (optgroup) si hay más de una. [grupo => [id => nombre]] o [id => nombre] */
+    public function areasAgrupadas(User $u): array
+    {
+        $areas = $this->areasParaFiltro($u);
+        $grupos = $areas->groupBy(fn ($a) => $a->direccion?->nombre ?? 'Sin dirección')->sortKeys()
+            ->map(fn ($grupo) => $grupo->pluck('nombre', 'id')->all())->all();
+
+        return count($grupos) > 1 ? $grupos : $areas->pluck('nombre', 'id')->all();
+    }
+
     /**
      * Todo lo que pinta la pantalla.
      *

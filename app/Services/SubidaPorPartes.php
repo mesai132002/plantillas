@@ -215,7 +215,7 @@ class SubidaPorPartes
         return $out;
     }
 
-    private function limpiarViejas(): void
+    public function limpiarViejas(): void
     {
         foreach (glob(self::carpeta().'/*') ?: [] as $f) {
             if (is_file($f) && filemtime($f) < time() - 86400) {

@@ -14,6 +14,7 @@
  *  §22 A3d importar · §23 A3f jornada, horarios, permisos por horas · §24 A6 (2026-12-17): «Lo que falta», permisos y periodos
  *  §25 A7b (2026-12-18): ficha de la persona, contraseña temporal
  *  §26 Rediseño de Asistencia (2026-12-22): página fija (.ui-fija), x-ui.desplegable; avance de una carga, área a cargo, buscador
+ *  §27 Servicios de Asistencia (2026-12-23): submenú, letrero, calendario con cuentas, registro en grupo, varias áreas
  */
 
 /* §1 Variables. Colores del diseño original; cambiar aquí cambia todo. */
@@ -261,11 +262,12 @@ a, button, select { -webkit-tap-highlight-color: transparent; }
 .ui-campo { display: grid; gap: 5px; }
 .ui-campo label { font-size: 11px; font-weight: 800; color: var(--ui-tinta); }
 .ui-campo label span { color: var(--ui-vino); }
-.ui-campo input, .ui-campo select {
+.ui-campo input, .ui-campo select, .ui-campo textarea {
     border: 1px solid var(--ui-linea); border-radius: 10px; padding: 10px 12px; font: 600 14px var(--ui-letra); color: var(--ui-tinta);
     background: #fff; min-height: 42px; width: 100%;
 }
-.ui-campo input:focus, .ui-campo select:focus { border-color: var(--ui-arena); }
+.ui-campo textarea { resize: vertical; line-height: 1.5; }
+.ui-campo input:focus, .ui-campo select:focus, .ui-campo textarea:focus { border-color: var(--ui-arena); }
 .ui-campo input[aria-invalid="true"], .ui-campo select[aria-invalid="true"] { border-color: #a3123a; background: #fff8f9; }
 .ui-campo-ayuda { color: var(--ui-gris); font-size: 10.5px; }
 .ui-campo-error { color: #a3123a; font-size: 11px; font-weight: 700; }
@@ -803,3 +805,76 @@ a.ui-calendario-dia:hover { border-color: var(--ui-arena); }
 .ui-limite { display: grid; gap: 8px; }
 .ui-limite[hidden] { display: none; }
 .ui-limite-botones { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* §27 Servicios de Asistencia (2026-12-23) */
+/* Submenú de una sección: la flecha a la derecha del enlace; abierto si se está en la sección */
+.ui-nav-seccion { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; }
+.ui-nav-flecha { width: 36px; min-height: 44px; border: 0; border-radius: 10px; background: none; color: #f3eaf0; font: 800 16px/1 var(--ui-letra); cursor: pointer; }
+.ui-nav-flecha:hover { background: #ffffff20; }
+.ui-nav-flecha span { display: inline-block; transition: transform .15s ease; }
+.ui-nav-seccion.abierta .ui-nav-flecha span { transform: rotate(180deg); }
+.ui-nav-sub { display: none; grid-column: 1 / -1; gap: 2px; margin: 0 0 6px 14px; padding-left: 8px; border-left: 1px solid #ffffff2b; }
+.ui-nav-seccion.abierta .ui-nav-sub { display: grid; }
+.ui-nav-sub a { min-height: 38px; padding: 7px 10px; font-size: 12.5px; }
+.ui-nav a.ui-nav-dentro { box-shadow: inset 3px 0 #ffffff40; }
+
+/* Asistencia: a quién enseña la tabla */
+.ui-as-lista .ui-as-letrero {
+    margin: -12px -14px 10px; padding: 8px 16px; border-radius: 13px 13px 0 0; background: var(--ui-vino); color: #fff;
+    font-size: 22px; line-height: 1.2; overflow-wrap: anywhere;
+}
+.ui-as-letrero small { display: block; font: 700 10.5px var(--ui-letra); color: #e5d5de; }
+
+/* Inhábiles y permisos: calendario chico a la izquierda, el día elegido a la derecha */
+.ui-cal-dos { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; align-items: start; margin-bottom: 17px; }
+.ui-calendario-conteo, .ui-calendario-conteo .ui-calendario-fila { gap: 4px; }
+.ui-calendario-conteo .ui-calendario-dia { gap: 2px; padding: 4px 2px; min-height: 58px; min-width: 0; }
+.ui-cuenta { display: block; max-width: 100%; padding: 1px 5px; border-radius: 6px; font-size: 10px; font-weight: 700; line-height: 1.35; white-space: nowrap; }
+.ui-cuenta-mas { font-size: 9.5px; font-weight: 800; color: var(--ui-gris); line-height: 1.1; }
+.ui-cal-letras { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.ui-cal-letras a { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 4px 10px; border: 1px solid var(--ui-linea); border-radius: 10px; color: var(--ui-tinta); font-size: 12px; text-decoration: none; }
+.ui-cal-letras a[aria-current] { border-color: var(--ui-vino); background: var(--ui-vino-claro); }
+.ui-cal-buscar { display: flex; gap: 8px; margin-bottom: 10px; }
+.ui-cal-buscar .ui-campo { flex: 1; }
+.ui-cal-personas { list-style: none; margin: 0; padding: 0; max-height: 330px; overflow-y: auto; }
+.ui-cal-personas li { display: flex; align-items: center; gap: 10px; padding: 7px 2px; border-top: 1px solid #f0eae4; font-size: 12px; }
+.ui-cal-personas li:first-child { border-top: 0; }
+.ui-cal-personas .ui-codigo { flex: none; min-width: 34px; }
+.ui-cal-personas a { flex: 1; min-width: 0; color: inherit; text-decoration: none; }
+.ui-cal-personas a b { display: block; color: var(--ui-vino); }
+.ui-cal-personas a:hover b { text-decoration: underline; }
+.ui-cal-personas a small { color: var(--ui-gris); }
+
+/* Registrar: a quién */
+.ui-quien { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.ui-quien legend { padding: 0; margin-bottom: 6px; font-size: 11px; font-weight: 800; }
+.ui-quien label { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 14px; border: 1px solid var(--ui-linea); border-radius: 10px; background: #fff; font-size: 12px; font-weight: 700; cursor: pointer; }
+.ui-quien input { accent-color: var(--ui-vino); margin: 0; }
+.ui-quien label:has(input:checked) { border-color: var(--ui-vino); background: var(--ui-vino-claro); }
+
+/* Lo registrado en grupo: un renglón por grupo */
+.ui-grupos { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; }
+.ui-grupos > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 12px 14px; border: 1px solid var(--ui-linea); border-radius: 12px; background: #fdfbf8; }
+.ui-grupos > li > div:first-child { flex: 1 1 260px; min-width: 0; }
+.ui-grupos b { color: var(--ui-vino); font-size: 13px; }
+.ui-grupos small { display: block; margin-top: 4px; color: var(--ui-gris); font-size: 11.5px; }
+.ui-grupos .ui-quitar { margin-top: 0; align-self: center; }
+.ui-grupos .ui-avance { margin-top: 8px; min-width: 190px; }
+
+/* Nuevo horario: varias áreas */
+.ui-varias { border: 0; margin: 0; padding: 0; min-width: min(100%, 520px); }
+.ui-varias legend { padding: 0; margin-bottom: 6px; font-size: 11px; font-weight: 800; }
+.ui-varias-barra { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.ui-varias-barra .ui-campo { flex: 1 1 200px; }
+.ui-varias-lista { list-style: none; margin: 0; padding: 8px 12px; max-height: 240px; overflow-y: auto; border: 1px solid var(--ui-linea); border-radius: 10px; }
+.ui-varias-lista li[hidden] { display: none; }
+
+@media (max-width: 1100px) {
+    .ui-cal-dos { grid-template-columns: 1fr; }
+}
+@media (max-width: 720px) {
+    .ui-as-lista .ui-as-letrero { margin: -12px -12px 10px; font-size: 19px; }
+    .ui-calendario-conteo .ui-calendario-dia { min-height: 52px; }
+    .ui-cuenta { padding: 1px 2px; font-size: 9px; }
+    .ui-quien label { flex: 1 1 100%; }
+}

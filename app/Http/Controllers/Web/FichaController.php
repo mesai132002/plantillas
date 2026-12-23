@@ -7,6 +7,7 @@ use App\Domains\Asistencia\Services\CuadriculaAsistencia;
 use App\Domains\Asistencia\Services\ResolutorHorario;
 use App\Domains\Personal\Models\Adscripcion;
 use App\Domains\Personal\Models\Empleado;
+use App\Domains\Personal\Models\TipoNomina;
 use App\Domains\Personal\Services\Adscripciones;
 use App\Domains\Seguridad\Services\Cuentas;
 use Illuminate\Contracts\View\View;
@@ -17,6 +18,7 @@ use Illuminate\Http\Request;
  * Ficha de la persona (2026-12-18, A7b; D5: todo lo que el Excel de RH dice de una persona se ve aquí, buscada por matrícula).
  *
  *   GET  /personal?buscar=                 personal         asistencia.ver   lista y búsqueda (matrícula exacta → su ficha directo)
+ *        &area= &tipo= &estatus=           (2026-12-23) filtros: dónde está hoy, su tipo de nómina y si está activa, de baja o con licencia
  *   GET  /personal/{empleado}              personal.ficha   asistencia.ver   la ficha (si la cuenta puede ver a esa persona)
  *   POST /personal/{empleado}/cuenta       personal.cuenta  usuarios.contrasena_temporal
  *        crea su cuenta de trabajador si no tiene (entra con su matrícula, sin rol) y genera una contraseña temporal (se ve una vez)
@@ -29,7 +31,8 @@ class FichaController
 {
     public function buscar(Request $r, CuadriculaAsistencia $cuadricula): View|RedirectResponse
     {
-        $d = $r->validate(['buscar' => 'nullable|string|max:100']);
+        $d = $r->validate(['buscar' => 'nullable|string|max:100', 'area' => 'nullable|integer|min:1', 'tipo' => 'nullable|integer|min:1',
+            'estatus' => 'nullable|in:activo,baja,licencia']);
         $buscar = trim((string) ($d['buscar'] ?? ''));
         $areas = $cuadricula->areasPermitidas($r->user());
         $visibles = Empleado::query()->when($areas !== null, fn ($q) => $q->where(fn ($w) => $w
@@ -48,11 +51,28 @@ class FichaController
         $hoy = now()->toDateString();
         $consulta = $buscar !== '' ? (clone $visibles)->buscar($buscar)
             : Empleado::query()->when($areas !== null, fn ($q) => $q->whereExists(Adscripciones::existeEn('empleados.id', $areas, $hoy, $hoy)));
-        $personas = $consulta->orderBy('nombre_completo')
+        // 2026-12-23: filtros. El área pedida solo cuenta si es de las que esta cuenta ve.
+        $area = isset($d['area']) ? (int) $d['area'] : null;
+        $tipo = isset($d['tipo']) ? (int) $d['tipo'] : null;
+        if ($area !== null && $areas !== null && ! in_array($area, $areas, true)) {
+            return redirect()->route('personal')->with('aviso', 'Esa área no está entre tus áreas autorizadas; te mostramos las tuyas.');
+        }
+        $personas = $consulta
+            ->when($area || $tipo, fn ($q) => $q->whereExists(Adscripciones::existeEn('empleados.id', $area ? [$area] : $areas, $hoy, $hoy, $tipo)))
+            ->when($d['estatus'] ?? null, fn ($q, $e) => $q->where('empleados.estatus', $e))
+            ->orderBy('nombre_completo')->orderBy('empleados.id')
             ->paginate(25, ['empleados.id', 'matricula', 'nombre_completo', 'estatus'], 'pagina')->withQueryString();
 
-        return view('personal.buscar', ['buscar' => $buscar, 'personas' => $personas, 'todas' => $areas === null,
-            'areasPorPersona' => app(Adscripciones::class)->nombresDeArea($personas->getCollection()->pluck('id')->all(), $hoy, $hoy)]);
+        $ids = $personas->getCollection()->pluck('id')->all();
+        $adscripciones = app(Adscripciones::class);
+        $adscripciones->precargar($ids);
+        $tipos = TipoNomina::orderBy('nombre')->pluck('nombre', 'id');
+
+        return view('personal.buscar', ['filtro' => ['area' => $area, 'tipo' => $tipo, 'estatus' => $d['estatus'] ?? null],
+            'areas' => $cuadricula->areasAgrupadas($r->user()), 'tipos' => $tipos,
+            'tipoPorPersona' => collect($ids)->mapWithKeys(fn ($id) => [$id => $tipos[$adscripciones->contexto($id, $hoy)['tipo_nomina_id'] ?? 0] ?? null])->all(),
+            'buscar' => $buscar, 'personas' => $personas, 'todas' => $areas === null,
+            'areasPorPersona' => $adscripciones->nombresDeArea($ids, $hoy, $hoy)]);
     }
 
     public function ficha(Request $r, Empleado $empleado, CalendarioPersona $calendario, Cuentas $cuentas): View|RedirectResponse

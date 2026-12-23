@@ -4,6 +4,8 @@
     Partes:
       1. «¿Qué horario le toca a…?»: persona + fecha → las seis capas, cuál gana y por qué.
       2. La lista: a quién aplica, horas, descanso, tolerancias, vigencia; «Editar» y «Terminar» (pone el último día; no se borra).
+    2026-12-23 (Alejandro): la lista se filtra por a quién aplica, área, tipo de nómina o texto ($filtro, $areas, $tipos) y va por páginas;
+    «Nuevo horario» lleva elegidos el área y el tipo del filtro.
     Orden de las capas (gana la primera con horario vigente): persona › puesto › área y tipo de nómina › área › tipo de nómina › general (2026-12-18: tipo de nómina, antes tipo de trabajador).
 --}}
 @extends('layouts.app')
@@ -12,6 +14,7 @@
 
 @php
     $capas = \App\Domains\Asistencia\Models\Horario::CAPAS;
+    $conFiltro = array_filter($filtro);
     $fechaCorta = fn ($f) => $f ? $f->format('d/m/Y') : null;
 @endphp
 
@@ -22,7 +25,7 @@
             <h1>Horarios</h1>
             <p class="ui-sub">A qué hora entra y sale cada quien. Si a una persona le aplican varios, gana el más particular.</p>
         </div>
-        <x-ui.boton :href="route('asistencia.horarios.nuevo')" icono="+">Nuevo horario</x-ui.boton>
+        <x-ui.boton :href="route('asistencia.horarios.nuevo', array_filter(['area' => $filtro['area'], 'tipo' => $filtro['tipo']]))" icono="+">Nuevo horario</x-ui.boton>
     </div>
 
     <ol class="ui-capas" aria-label="Qué horario gana, del más particular al más general">
@@ -70,15 +73,24 @@
     </x-ui.panel>
 
     {{-- 2. La lista --}}
-    <x-ui.panel class="ui-panel-espacio" titulo="Horarios registrados" :pista="$horarios->count().' '.($horarios->count() === 1 ? 'horario' : 'horarios')">
+    <x-ui.panel class="ui-panel-espacio" titulo="Horarios registrados" :pista="number_format($horarios->total()).' '.($horarios->total() === 1 ? 'horario' : 'horarios')">
         <x-slot:accion>
             <nav class="ui-pestanas" aria-label="Qué horarios ver">
-                <a href="{{ route('asistencia.horarios', ['ver' => 'vigentes']) }}" @if($ver === 'vigentes') aria-current="page" @endif>Vigentes y próximos</a>
-                <a href="{{ route('asistencia.horarios', ['ver' => 'todos']) }}" @if($ver === 'todos') aria-current="page" @endif>Todos</a>
+                <a href="{{ route('asistencia.horarios', ['ver' => 'vigentes'] + $conFiltro) }}" @if($ver === 'vigentes') aria-current="page" @endif>Vigentes y próximos</a>
+                <a href="{{ route('asistencia.horarios', ['ver' => 'todos'] + $conFiltro) }}" @if($ver === 'todos') aria-current="page" @endif>Todos</a>
             </nav>
         </x-slot:accion>
+        <form method="get" action="{{ route('asistencia.horarios') }}" class="ui-form ui-form-linea ui-filtros" role="search" aria-label="Filtrar horarios">
+            <input type="hidden" name="ver" value="{{ $ver }}">
+            <x-ui.seleccion etiqueta="Aplica a" nombre="capa" :opciones="$capas" :valor="$filtro['capa']" vacio="Cualquiera" />
+            <x-ui.seleccion etiqueta="Área" nombre="area" :opciones="$areas" :valor="$filtro['area']" vacio="Todas las áreas" />
+            <x-ui.seleccion etiqueta="Tipo de nómina" nombre="tipo" :opciones="$tipos" :valor="$filtro['tipo']" vacio="Todos" />
+            <x-ui.campo etiqueta="Buscar" nombre="de" tipo="search" :valor="$filtro['de']" maxlength="100" placeholder="Matrícula, persona, área, puesto u horario" />
+            <button type="submit" class="ui-btn ui-btn-vino">Filtrar</button>
+            @if($conFiltro)<x-ui.boton tipo="borde" :href="route('asistencia.horarios', ['ver' => $ver])">Quitar filtros</x-ui.boton>@endif
+        </form>
         @if($horarios->isEmpty())
-            <p class="ui-vacio">Todavía no hay horarios. Empieza por el general (todo el Ayuntamiento) y luego los particulares.</p>
+            <p class="ui-vacio">{{ $conFiltro ? 'No hay horarios con esos filtros.' : 'Todavía no hay horarios. Empieza por el general (todo el Ayuntamiento) y luego los particulares.' }}</p>
         @else
             <div class="ui-tabla-caja">
                 <table class="ui-tabla ui-tabla-horarios">
@@ -132,6 +144,7 @@
                     </tbody>
                 </table>
             </div>
+            <x-ui.paginacion :paginas="$horarios" que="horarios" />
         @endif
     </x-ui.panel>
 

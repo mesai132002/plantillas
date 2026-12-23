@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * 2026-12-17 (A6, «Permisos y periodos»): un rango puede apartar días FUTUROS. Al registrarlo, sus días laborables toman la letra
  * del tipo (PED, PEH, V, DE, I, C) «por validar»; cada día guarda en asistencia_diaria.datos_origen el id de la incidencia y lo que
  * tenía antes (para regresarlo si se rechaza o se cancela). Lo registra el área (por autorizar) o RH (autorizado de una vez).
+ * 2026-12-23: las que se registraron juntas (varias personas, un área, todas) comparten datos_origen.grupo (PermisosEnGrupo).
  * Escribe Asistencia\Services\PermisosAsistencia; pantalla /asistencia/permisos.
  */
 class Incidencia extends Model
@@ -56,6 +57,12 @@ class Incidencia extends Model
     public function scopeEntre(Builder $q, string $desde, string $hasta): Builder
     {
         return $q->where('fecha_inicio', '<=', $hasta)->where('fecha_fin', '>=', $desde);
+    }
+
+    /** Las de un mismo registro en grupo. */
+    public function scopeDelGrupo(Builder $q, string $grupo): Builder
+    {
+        return $q->whereRaw("incidencias.datos_origen->>'grupo' = ?", [$grupo]);
     }
 
     public function esPorHoras(): bool

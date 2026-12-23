@@ -55,7 +55,23 @@
             <p class="ui-menu-titulo">{{ $grupo }}</p>
             <nav class="ui-nav" aria-label="{{ $grupo }}">
                 @foreach($enlaces as $enlace)
-                    <x-ui.menu-enlace :enlace="$enlace" />
+                    @php $sub = array_filter($enlace['sub'] ?? [], $visible); @endphp
+                    @if($sub)
+                        {{-- Sección con submenú (2026-12-23): abierta si se está en ella; la flecha la abre desde otra página --}}
+                        @php $abierta = request()->routeIs(...($enlace['seccion'] ?? [$enlace['ruta']])); @endphp
+                        <div @class(['ui-nav-seccion', 'abierta' => $abierta])>
+                            <x-ui.menu-enlace :enlace="$enlace" :en-seccion="$abierta" />
+                            <button type="button" class="ui-nav-flecha" data-submenu="sub-{{ $enlace['ancla'] }}" aria-controls="sub-{{ $enlace['ancla'] }}"
+                                aria-expanded="{{ $abierta ? 'true' : 'false' }}" aria-label="Servicios de {{ $enlace['texto'] }}"><span aria-hidden="true">⌄</span></button>
+                            <div id="sub-{{ $enlace['ancla'] }}" class="ui-nav-sub">
+                                @foreach($sub as $hijo)
+                                    <x-ui.menu-enlace :enlace="$hijo" />
+                                @endforeach
+                            </div>
+                        </div>
+                    @else
+                        <x-ui.menu-enlace :enlace="$enlace" />
+                    @endif
                 @endforeach
             </nav>
         @endforeach

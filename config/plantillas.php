@@ -38,12 +38,24 @@ return [
     |   permiso  (2026-12-09, A2) quién lo ve: null = todos, también sin sesión · '*' = cualquiera con sesión ·
     |            'clave' o ['clave', 'otra'] = quien tenga al menos uno (claves: database/seeders/CatalogosSeeder.php).
     |   Un grupo sin entradas visibles no pinta su título.
+    |   sub      (2026-12-23, Alejandro) submenú: más entradas iguales, debajo de esta. Sale abierto al estar en esa sección y con su
+    |            flecha desde cualquier página (public/js/tablero-ui.js, parte 15). «seccion»: rutas que cuentan como de la sección.
     */
     'menu' => [
         'Panel principal' => [
             ['texto' => 'Resumen general',   'icono' => '▦', 'ruta' => 'tablero', 'ancla' => 'inicio',       'modulo' => null,  'api' => null, 'permiso' => null],
             ['texto' => 'Recursos humanos',  'icono' => '♙', 'ruta' => null,      'ancla' => 'rh',           'modulo' => 'M03', 'api' => 'GET|POST /api/empleados', 'permiso' => 'personal.ver'],
-            ['texto' => 'Asistencia',        'icono' => '◷', 'ruta' => 'asistencia', 'ancla' => 'asistencia',   'modulo' => 'M05', 'api' => 'GET|POST /api/asistencia · POST /api/asistencia/importar', 'permiso' => 'asistencia.ver'],
+            ['texto' => 'Asistencia',        'icono' => '◷', 'ruta' => 'asistencia', 'ancla' => 'asistencia',   'modulo' => 'M05', 'api' => 'GET|POST /api/asistencia · POST /api/asistencia/importar', 'permiso' => 'asistencia.ver',
+                'seccion' => ['asistencia', 'asistencia.*', 'personal', 'personal.*'], 'sub' => [
+                    ['texto' => 'Inhábiles y permisos', 'icono' => '◔', 'ruta' => 'asistencia.permisos', 'ancla' => 'permisos', 'permiso' => ['asistencia.capturar', 'asistencia.permisos_autorizar']],
+                    ['texto' => 'Áreas',                'icono' => '⌂', 'ruta' => null, 'ancla' => 'areas', 'permiso' => 'personal.editar'],
+                    ['texto' => 'Horarios',             'icono' => '◷', 'ruta' => 'asistencia.horarios', 'ancla' => 'horarios', 'permiso' => 'asistencia.horarios'],
+                    ['texto' => 'Personas',             'icono' => '☺', 'ruta' => 'personal', 'ancla' => 'personas', 'permiso' => 'asistencia.ver'],
+                    ['texto' => 'Entradas y salidas',   'icono' => '⇄', 'ruta' => null, 'ancla' => 'entradas', 'permiso' => 'asistencia.capturar'],
+                    ['texto' => 'Lista de asistencia',  'icono' => '☰', 'ruta' => null, 'ancla' => 'lista', 'permiso' => 'asistencia.ver'],
+                    ['texto' => 'Reportes',             'icono' => '▨', 'ruta' => null, 'ancla' => 'reportes-asistencia', 'permiso' => 'asistencia.todas_las_areas'],
+                    ['texto' => 'Importar archivo',     'icono' => '⇪', 'ruta' => 'asistencia.importar', 'ancla' => 'importar', 'permiso' => 'asistencia.importar'],
+                ]],
             ['texto' => 'Nómina',            'icono' => '▤', 'ruta' => null,      'ancla' => 'nomina',       'modulo' => 'M06', 'api' => 'POST /api/nominas…', 'permiso' => ['nomina.crear', 'nomina.calcular', 'nomina.autorizar']],
             ['texto' => 'Tesorería',         'icono' => '▣', 'ruta' => null,      'ancla' => 'tesoreria',    'modulo' => 'M11', 'api' => 'POST /api/tesoreria/nominas/{nomina}/dispersion', 'permiso' => 'tesoreria.dispersar'],
             ['texto' => 'CFDI / Timbrado',   'icono' => '▧', 'ruta' => null,      'ancla' => 'cfdi',         'modulo' => 'M12', 'api' => 'POST /api/cfdi/nominas/{nomina}/solicitar', 'permiso' => 'cfdi.timbrar'],

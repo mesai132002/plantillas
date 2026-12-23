@@ -1,6 +1,7 @@
 {{--
     Alta y cambio de un horario (2026-12-16, A3f). Web\HorariosController@create / @edit (asistencia.horarios).
     Datos: $horario (nuevo con valores sugeridos, o el que se edita), $areas, $tipos, $puestos (id => nombre).
+    Al crear (2026-12-23): se pueden marcar varias áreas (departamentos[]) o pegar varias matrículas (matriculas); se crea uno por cada una.
     «¿A quién aplica?» (capa) enseña solo los campos de esa capa: [data-elige] + [data-solo-si="area area_tipo"] → public/js/tablero-ui.js
     (parte 8; sin JavaScript se ven todos y el servidor ignora los que no son de la capa).
     Se guarda: POST asistencia.horarios.guardar o PUT asistencia.horarios.actualizar. Reglas: HorariosController::validar.
@@ -9,7 +10,8 @@
 
 @php
     $nuevo = ! $horario->exists;
-    $capaActual = old('capa', $nuevo ? 'general' : $horario->capa());
+    $capaActual = old('capa', $horario->capa());   // nuevo: general, o el área y el tipo que llegaron del filtro
+    $marcadas = array_map('intval', (array) old('departamentos', array_filter([$horario->departamento_id])));
     $descanso = old('descanso', array_filter(array_map('trim', explode(',', (string) $horario->descanso))));
     $explica = [
         'general' => 'Todo el Ayuntamiento: lo que aplica si nada más particular aplica.',
@@ -17,7 +19,7 @@
         'area' => 'Todas las personas adscritas a un área.',
         'area_tipo' => 'Un área, pero solo un tipo de nómina (p. ej. lista de raya de Limpia).',
         'puesto' => 'Un puesto en cualquier área (p. ej. veladores).',
-        'persona' => 'Una persona en particular: gana sobre todo lo demás.',
+        'persona' => 'Una o varias personas, por matrícula: gana sobre todo lo demás.',
     ];
 @endphp
 
@@ -51,7 +53,23 @@
             </fieldset>
             <div class="ui-form-linea">
                 <div data-solo-si="area area_tipo">
-                    <x-ui.seleccion etiqueta="Área" nombre="departamento_id" :opciones="$areas" :valor="$horario->departamento_id" vacio="Elige el área" />
+                    @if($nuevo)
+                        <fieldset class="ui-varias">
+                            <legend>Áreas (una o varias)</legend>
+                            <div class="ui-varias-barra">
+                                <div class="ui-campo"><input type="search" data-filtra="#lista-areas" autocomplete="off" placeholder="Buscar un área" aria-label="Buscar un área"></div>
+                                <button type="button" class="ui-btn ui-btn-borde" data-marca-todas="#lista-areas">Marcar las que se ven</button>
+                            </div>
+                            <ul id="lista-areas" class="ui-varias-lista">
+                                @foreach($areas as $id => $nombre)
+                                    <li><label class="ui-casilla"><input type="checkbox" name="departamentos[]" value="{{ $id }}" @checked(in_array($id, $marcadas, true))> {{ $nombre }}</label></li>
+                                @endforeach
+                            </ul>
+                            @error('departamento_id')<small class="ui-campo-error">{{ $message }}</small>@enderror
+                        </fieldset>
+                    @else
+                        <x-ui.seleccion etiqueta="Área" nombre="departamento_id" :opciones="$areas" :valor="$horario->departamento_id" vacio="Elige el área" />
+                    @endif
                 </div>
                 <div data-solo-si="tipo area_tipo">
                     <x-ui.seleccion etiqueta="Tipo de nómina" nombre="tipo_nomina_id" :opciones="$tipos" :valor="$horario->tipo_nomina_id" vacio="Elige el tipo" />
@@ -60,7 +78,11 @@
                     <x-ui.seleccion etiqueta="Puesto" nombre="puesto_id" :opciones="$puestos" :valor="$horario->puesto_id" vacio="Elige el puesto" />
                 </div>
                 <div data-solo-si="persona">
-                    <x-ui.campo etiqueta="Matrícula" nombre="matricula" :valor="$horario->empleado?->matricula" maxlength="30" placeholder="SYN-0001" />
+                    @if($nuevo)
+                        <x-ui.texto-largo etiqueta="Matrículas (una o varias)" nombre="matriculas" ayuda="Una por renglón o separadas con comas; puedes pegar una columna de Excel." placeholder="SYN-0001, SYN-0002" />
+                    @else
+                        <x-ui.campo etiqueta="Matrícula" nombre="matricula" :valor="$horario->empleado?->matricula" maxlength="30" placeholder="SYN-0001" />
+                    @endif
                 </div>
             </div>
         </x-ui.panel>
@@ -95,6 +117,10 @@
                     <x-ui.campo etiqueta="Último día (opcional)" nombre="vigente_hasta" tipo="date" :valor="$horario->vigente_hasta?->toDateString()"
                         ayuda="Vacío: sin fecha de fin." />
                 </div>
+                @if($nuevo)
+                    <label class="ui-casilla"><input type="checkbox" name="reemplazar" value="1" @checked(old('reemplazar'))>
+                        <span>Reemplazar el que ya tengan <small>El anterior termina un día antes de que empiece este. Sin marcar, si alguien ya tiene uno no se guarda ninguno.</small></span></label>
+                @endif
                 <x-ui.campo etiqueta="Fundamento (opcional)" nombre="fundamento" :valor="$horario->fundamento" maxlength="200" placeholder="Oficio, acuerdo o reglamento" />
             </x-ui.panel>
         </div>

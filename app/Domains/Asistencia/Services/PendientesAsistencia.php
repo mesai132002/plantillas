@@ -72,7 +72,7 @@ class PendientesAsistencia
                 $avisos[] = ['tipo' => 'revision', 'titulo' => $this->contar($n, 'día con Permiso sin autorizar', 'días con Permiso sin autorizar'),
                     'porque' => $esRh
                         ? 'Confírmalo autorizando su permiso, o cambia el día a Incapacidad, Vacaciones, Día económico, Comisión o Falta: sin eso no queda claro si se paga.'
-                        : 'Si no lo registraste en «Permisos y periodos», regístralo para que RH lo autorice; si no fue permiso, corrige el día.',
+                        : 'Si no lo registraste en «Inhábiles y permisos», regístralo para que RH lo autorice; si no fue permiso, corrige el día.',
                     'enlace' => ['Ver el primero', $enPeriodo(substr((string) $primero, 0, 10))]];
             }
         }

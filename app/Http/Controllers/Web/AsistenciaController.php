@@ -70,8 +70,6 @@ class AsistenciaController
         $filtro = ['periodo' => $periodo['id'], 'area' => $areaId, 'tipo' => $tipo, 'buscar' => $buscar, 'dia' => $datos['foco']['fecha']];
         // 2026-12-18 (A7b): el selector de área agrupado por Dirección (optgroup) y el de tipo de nómina.
         $areas = $cuadricula->areasParaFiltro($u);
-        $areasAgrupadas = $areas->groupBy(fn ($a) => $a->direccion?->nombre ?? 'Sin dirección')->sortKeys()
-            ->map(fn ($grupo) => $grupo->pluck('nombre', 'id')->all())->all();
 
         // Para «← Volver a la cuadrícula» desde la página de una persona (una dirección nuestra, nunca una que llegue de fuera).
         $r->session()->put('asistencia.volver', $r->fullUrl());
@@ -79,17 +77,24 @@ class AsistenciaController
         return view('asistencia.index', $datos + [
             'periodos' => $cuadricula->periodos(),
             'areas' => $areas,
-            'areasAgrupadas' => count($areasAgrupadas) > 1 ? $areasAgrupadas : $areas->pluck('nombre', 'id')->all(),
+            'areasAgrupadas' => $cuadricula->areasAgrupadas($u),
             'tiposNomina' => TipoNomina::where('activo', true)->orderBy('nombre')->pluck('nombre', 'id'),
             'todasLasAreas' => $u->tienePermiso('asistencia.todas_las_areas'),
             'puedeValidar' => $u->tienePermiso('asistencia.validar'),
-            'puedeImportar' => $u->tienePermiso('asistencia.importar'),
-            'puedeHorarios' => $u->tienePermiso('asistencia.horarios'),
-            'puedePermisos' => $u->tienePermiso('asistencia.capturar') || $u->tienePermiso('asistencia.permisos_autorizar'),
+            'letrero' => $this->letrero($u->tienePermiso('asistencia.todas_las_areas'), $areaId ? $areas->firstWhere('id', $areaId)?->nombre : null,
+                $tipo ? TipoNomina::whereKey($tipo)->value('nombre') : null, $buscar),
             'cierres' => $datos['sin_areas'] ? [] : $cierres->estado($u, $datos['foco']['fecha'], $areaId),
             'pendientes' => $datos['sin_areas'] ? [] : $pendientes->para($u, $periodo, $areaId),   // «Lo que falta» (A6, 2026-12-17)
             'filtro' => $filtro,
         ]);
+    }
+
+    /** A quién enseña la tabla (2026-12-23): «Todas las personas», «ADMINISTRACIÓN · Confianza», «TESORERÍA · “garcía”»… */
+    private function letrero(bool $todas, ?string $area, ?string $tipo, string $buscar): string
+    {
+        $partes = array_filter([$area, $tipo, $buscar !== '' ? "“{$buscar}”" : null]);
+
+        return $partes ? implode(' · ', $partes) : ($todas ? 'Todas las personas' : 'Todo tu personal');
     }
 
     /** «Validar los N del día»: todo lo «por validar» de ese día que esta cuenta puede validar, dentro del filtro. Todo o nada. */
